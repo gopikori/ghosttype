@@ -1,10 +1,10 @@
 # GhostType
 
-**Wi-Fi controlled USB keyboard emulator using Raspberry Pi Pico 2W.**
+**Wi-Fi controlled USB keyboard and mouse emulator using Raspberry Pi Pico 2W.**
 
-GhostType turns a ~$7 Pico 2W into a remote keyboard. Plug it into any computer via USB — it appears as a standard keyboard. Send keystrokes to it over Wi-Fi from another machine using simple REST API calls.
+GhostType turns a ~$7 Pico 2W into a remote keyboard and mouse. Plug it into any computer via USB — it appears as a standard keyboard and mouse. Send keystrokes, pointer moves, clicks and scrolls to it over Wi-Fi from another machine using simple REST API calls.
 
-The target computer needs **no software installed**. It only sees a normal USB keyboard.
+The target computer needs **no software installed**. It only sees a normal USB keyboard and mouse.
 
 ```
   Your Computer                    Target Computer
@@ -22,6 +22,7 @@ The target computer needs **no software installed**. It only sees a normal USB k
 - Control a locked-down PC that doesn't allow software installation
 - Remote typing/automation on air-gapped machines
 - Send keyboard shortcuts to a headless system
+- Move the pointer, click, drag and scroll remotely
 - Automate repetitive typing tasks on any computer
 
 ## Hardware Required
@@ -127,6 +128,41 @@ curl -X POST http://pico-kbd.local/combo \
      -d '{"keys":["CONTROL","C"]}'
 ```
 
+### Mouse
+
+The Pico is also a USB mouse (relative movement, 5 buttons, vertical wheel). Buttons: `left`, `right`, `middle`, `back`, `forward`.
+
+| Endpoint | Body | Action |
+|----------|------|--------|
+| `POST /mouse/move` | `{"x":10,"y":-5}` | Move the pointer by an offset |
+| `POST /mouse/click` | `{"button":"left","count":2}` | Click (count 1–3; button defaults to `left`) |
+| `POST /mouse/press` | `{"button":"left"}` | Hold a button down |
+| `POST /mouse/release` | `{"button":"left"}` or `{}` | Release one button, or all buttons |
+| `POST /mouse/scroll` | `{"amount":-3}` | Scroll the wheel (max ±100 notches) |
+| `POST /mouse/drag` | `{"x":100,"y":0,"button":"left"}` | Press, move, release |
+
+Bad input (unknown button, invalid JSON, non-numeric values) returns `400`.
+
+```bash
+# Move pointer by an offset (mouse units; OS acceleration applies)
+curl -X POST http://pico-kbd.local/mouse/move   -d '{"x":100,"y":-50}'
+# Click (count 1-3 for double/triple click; button defaults to left)
+curl -X POST http://pico-kbd.local/mouse/click  -d '{"button":"right"}'
+curl -X POST http://pico-kbd.local/mouse/click  -d '{"button":"left","count":2}'
+# Hold / release a button ({} releases all)
+curl -X POST http://pico-kbd.local/mouse/press   -d '{"button":"left"}'
+curl -X POST http://pico-kbd.local/mouse/release -d '{"button":"left"}'
+# Scroll wheel (positive = up, negative = down)
+curl -X POST http://pico-kbd.local/mouse/scroll -d '{"amount":-3}'
+# Drag: press, move by offset, release
+curl -X POST http://pico-kbd.local/mouse/drag   -d '{"x":200,"y":0,"button":"left"}'
+```
+
+Notes:
+- **Relative movement only.** `x`/`y` are mouse units, not screen pixels. OS pointer acceleration scales them, so the same value can move different distances. There is no "move to x,y".
+- **Scroll direction** follows the OS setting. With macOS natural scrolling on, a positive amount scrolls the content as a physical wheel turned up would.
+- **No horizontal scroll** — the standard HID mouse report has a vertical wheel only.
+
 ## Web Interface
 
 GhostType includes a browser-based remote control. Just open `client/ghosttype.html` in any browser — no install needed. Works on Windows, Mac, Linux, and even phones.
@@ -209,8 +245,8 @@ Full list: [Adafruit HID Keycode Reference](https://docs.circuitpython.org/proje
 ```
 ghosttype/
 ├── firmware/
-│   ├── code.py                  # Main application (REST server + HID keyboard)
-│   ├── boot.py                  # USB HID configuration (keyboard-only mode)
+│   ├── code.py                  # Main application (REST server + HID keyboard/mouse)
+│   ├── boot.py                  # USB HID configuration (keyboard + mouse only)
 │   └── settings.toml.example    # Wi-Fi credentials template
 ├── client/
 │   ├── ghosttype.html           # Browser-based remote control
@@ -230,19 +266,19 @@ ghosttype/
 
 ## How It Works
 
-1. **boot.py** runs at power-on and configures the Pico to appear as a USB keyboard only (disabling storage and serial)
-2. **code.py** connects to Wi-Fi, advertises `pico-kbd.local` via mDNS, and starts an HTTP server on port 80
-3. When a REST request arrives (e.g. `POST /type`), the Pico sends the corresponding USB HID keystrokes
-4. The onboard LED flashes briefly on each keystroke as visual confirmation
-5. The target computer receives them as normal keyboard input
+1. **boot.py** runs at power-on and configures the Pico to appear as a USB keyboard and mouse only (disabling storage and serial)
+2. **code.py** connects to Wi-Fi, advertises `<MDNS_HOSTNAME>.local` (default `pico-kbd.local`) via mDNS, and starts an HTTP server on port 80
+3. When a REST request arrives (e.g. `POST /type` or `POST /mouse/click`), the Pico sends the matching USB HID keyboard or mouse reports
+4. The onboard LED flashes briefly on each keystroke, click and drag as visual confirmation
+5. The target computer receives them as normal keyboard and mouse input
 
 ## Important Notes
 
 ### Why boot.py Is Required
 
-Without `boot.py`, the Pico presents itself as a USB storage device, serial console, MIDI device, **and** a keyboard. Some computers (especially Windows with endpoint protection) will **block the device as malware** when they see a USB drive auto-mounting.
+Without `boot.py`, the Pico presents itself as a USB storage device, serial console, MIDI device, **and** a keyboard/mouse. Some computers (especially Windows with endpoint protection) will **block the device as malware** when they see a USB drive auto-mounting.
 
-With `boot.py` deployed, the Pico appears as **only a standard USB keyboard** — nothing else. No storage, no serial, no flags.
+With `boot.py` deployed, the Pico appears as **only a standard USB keyboard and mouse** — nothing else. No storage, no serial, no flags.
 
 ### Development Mode vs Production Mode
 
@@ -254,7 +290,7 @@ With `boot.py` deployed, the Pico appears as **only a standard USB keyboard** �
 **Production** (plugged into target PC):
 - Deploy `boot.py` to the CIRCUITPY drive
 - Unplug and re-plug the Pico (no need to hold BOOTSEL)
-- The target PC will only see a keyboard
+- The target PC will only see a keyboard and mouse
 
 ### Recovering from boot.py (BOOTSEL Reset)
 
@@ -287,6 +323,33 @@ This always works regardless of what software is on the device — BOOTSEL is a 
 | **BOOTSEL** (larger) | Hold while plugging in to enter bootloader recovery mode |
 | **RUN** (smaller) | Reboots the Pico (does NOT bypass boot.py) |
 
+### Updating Firmware Without Losing settings.toml
+
+The full erase above also deletes `settings.toml` (Wi-Fi credentials, hostname). To update the code on a locked-down Pico and keep its settings, edit the filesystem image directly with `picotool`:
+
+1. Enter BOOTSEL mode (hold BOOTSEL while plugging in)
+2. Find the filesystem start: `picotool info -a` → the FAT filesystem begins at the `embedded drive` address (`0x10181000` on CircuitPython 10.1.4 for Pico 2W)
+3. Dump the flash and cut out the filesystem:
+   ```bash
+   picotool save -r 0x10000000 0x10400000 flash.bin    # keep this as a backup
+   dd if=flash.bin of=fs.img bs=4096 skip=$((0x181))
+   ```
+4. Mount it, copy the new files, unmount:
+   ```bash
+   hdiutil attach -imagekey diskimage-class=CRawDiskImage -mountpoint ./fs fs.img
+   cp firmware/code.py firmware/boot.py firmware/index.html ./fs/
+   hdiutil detach ./fs
+   ```
+5. Write it back and reboot:
+   ```bash
+   picotool load -o 0x10181000 fs.img -t bin
+   picotool reboot
+   ```
+
+Tip: to test new code first, rename `boot.py` in the image (e.g. `boot.py.off`). The Pico then keeps its CIRCUITPY drive and serial console. When the tests pass, copy `boot.py` back and unplug/replug the Pico.
+
+> `flash.bin` and `fs.img` contain your Wi-Fi password in plaintext. Delete them when done.
+
 ### mDNS Hostname
 
 The default hostname is `pico-kbd.local`. To change it, set `MDNS_HOSTNAME` in `settings.toml` (no code edit needed) — e.g. `MDNS_HOSTNAME = "pico-kbd-2"`. Give each board a unique name to run multiple keyboards on the same network. The hostname **must contain a hyphen** to work reliably with mDNS.
@@ -299,7 +362,7 @@ GhostType is a powerful tool — it can type anything on any computer it's plugg
 
 ### 1. No Authentication
 
-The REST API has **zero authentication**. Anyone on the same Wi-Fi network can send keystrokes to the target computer without any password or token:
+The REST API has **zero authentication**. Anyone on the same Wi-Fi network can send keystrokes and mouse input to the target computer without any password or token:
 
 ```bash
 curl -X POST http://pico-kbd.local/type -d '{"text":"anything"}'
@@ -313,7 +376,7 @@ All traffic between your computer and the Pico is **unencrypted HTTP**. Anyone s
 
 ### 3. CORS Wildcard
 
-The firmware uses `Access-Control-Allow-Origin: *` so that the browser-based client works. This means if you visit a **malicious website** from any device on your network, that website's JavaScript could silently send keystrokes to `pico-kbd.local` through your browser — without you knowing.
+The firmware uses `Access-Control-Allow-Origin: *` so that the browser-based client works. This means if you visit a **malicious website** from any device on your network, that website's JavaScript could silently send keystrokes or mouse input to `pico-kbd.local` through your browser — without you knowing.
 
 ### 4. Wi-Fi Credentials on the Device
 
@@ -323,9 +386,9 @@ Your Wi-Fi password is stored in **plaintext** in `settings.toml` on the Pico's 
 
 There is no throttling or rate limiting on the API. A malicious actor could flood the Pico with thousands of keypress requests.
 
-### 6. The Target PC Cannot Distinguish GhostType from a Real Keyboard
+### 6. The Target PC Cannot Distinguish GhostType from a Real Keyboard or Mouse
 
-The target computer sees a standard USB keyboard. There is no way for it to tell the difference between GhostType keystrokes and a human typing. Antivirus and endpoint protection will not flag the keystrokes.
+The target computer sees a standard USB keyboard and mouse. There is no way for it to tell the difference between GhostType input and a human typing or moving the mouse. Antivirus and endpoint protection will not flag the input.
 
 ### Recommendations
 
