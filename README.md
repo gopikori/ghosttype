@@ -94,7 +94,7 @@ were released). Error bodies are plain text that says what was wrong.
 | Method, path | Body | Reply |
 |---|---|---|
 | `GET /info` | - | JSON: version, ip, hostname, `usb_ready`, `usb_error`, `pos`, `features`, free memory |
-| `GET /status` | - | `GhostType Ready - IP: 10.0.0.5 - USB ready` (text) |
+| `GET /status` | - | `GhostType Ready - IP: 192.168.1.50 - USB ready` (text) |
 | `GET /` | - | browser control page |
 | `POST /reset` | `{}` | release all keys and buttons |
 | `POST /reboot` | `{"hard": false}` | reply, then reload `code.py` (soft, ~4 s) or reset the chip (hard, re-runs boot.py) |
@@ -158,7 +158,7 @@ sends each request in one packet, scales timeouts with the work, and raises
 
 ```python
 from ghosttype import GhostType, Screen
-gt = GhostType("10.0.0.5")            # or env GHOSTTYPE_HOST
+gt = GhostType("192.168.1.50")            # or env GHOSTTYPE_HOST
 gt.info(); gt.type("hello"); gt.key("cmd+space")
 sc = Screen.load()                     # calibrated pixel -> unit mapping
 gt.batch([{"op": "abs", "x": sc.to_abs(640, 360)[0], "y": sc.to_abs(640, 360)[1]}, {"op": "click"}])
@@ -261,7 +261,7 @@ vertical and horizontal scroll, absolute and relative drags, malformed requests,
 `/reset`, latency and soft reboot.
 
 ```sh
-python3 tests/test_device.py --host 10.0.0.5     # do not touch mouse/keyboard (~60 s)
+python3 tests/test_device.py --host 192.168.1.50     # do not touch mouse/keyboard (~60 s)
 ```
 
 It warps the pointer to the main screen first (`tests/ptr.swift`) and stops before

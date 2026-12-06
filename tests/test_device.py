@@ -4,7 +4,7 @@
 It starts the sink window (tests/sink.swift), which takes focus and logs all
 input it receives, drives the board over Wi-Fi and checks the log.
 
-  python3 tests/test_device.py --host pico-kbd-2.local [--sink /path/to/sink]
+  python3 tests/test_device.py --host pico-kbd.local [--sink /path/to/sink]
 
 Safety: a harmless F13 probe is sent first; if the sink did not receive it
 (focus elsewhere) the test stops before typing anything. Keys and buttons are
