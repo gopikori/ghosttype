@@ -1,403 +1,292 @@
 # GhostType
 
-**Wi-Fi controlled USB keyboard and mouse emulator using Raspberry Pi Pico 2W.**
+**Wi-Fi controlled USB keyboard and mouse on a Raspberry Pi Pico 2 W.**
 
-GhostType turns a ~$7 Pico 2W into a remote keyboard and mouse. Plug it into any computer via USB — it appears as a standard keyboard and mouse. Send keystrokes, pointer moves, clicks and scrolls to it over Wi-Fi from another machine using simple REST API calls.
-
-The target computer needs **no software installed**. It only sees a normal USB keyboard and mouse.
+Plug the Pico into any computer: it appears as a standard USB keyboard and an
+absolute pointer (like a KVM or a VM tablet). Send keystrokes, clicks, drags
+and scrolls to it from another machine with simple REST calls. The target
+computer needs **no software**.
 
 ```
-  Your Computer                    Target Computer
-       |                                 |
-       | Wi-Fi (REST API)                | USB cable
-       v                                 v
-    +---------------------------------+
-    |      Raspberry Pi Pico 2W       |
-    |         running GhostType       |
-    +---------------------------------+
+  Controller (you / an agent)          Target computer
+       |                                     |
+       | Wi-Fi, HTTP :80 (REST)              | USB
+       v                                     v
+    +-------------------------------------------+
+    |   Raspberry Pi Pico 2 W running GhostType  |
+    |   USB: keyboard + absolute pointer         |
+    +-------------------------------------------+
 ```
 
-## Use Cases
+Version 2.0 adds: exact absolute pointer (no OS acceleration), drag, horizontal
+scroll, key down/up, batches, safe retries, `/info`, `/reset`, `/reboot`, a
+Python client with screen calibration, ~40 ms requests, and a self-healing
+start-up. Old endpoints (`/type`, `/keypress`, `/combo`, `/mouse/*`) still work.
 
-- Control a locked-down PC that doesn't allow software installation
-- Remote typing/automation on air-gapped machines
-- Send keyboard shortcuts to a headless system
-- Move the pointer, click, drag and scroll remotely
-- Automate repetitive typing tasks on any computer
+**Contents:** [Hardware](#hardware) · [Install](#install) · [Pointer model](#pointer-model) ·
+[API reference](#api-reference) · [Python client](#python-client-clientghosttypepy) ·
+[Guide for agents](#guide-for-ai-agents) · [Gotchas and limits](#gotchas-and-limits) ·
+[Updating the firmware](#updating-the-firmware) · [Testing](#testing) · [Security](#security)
 
-## Hardware Required
+---
+
+## Hardware
+
+| Item | Notes |
+|---|---|
+| [Raspberry Pi Pico 2 W](https://www.raspberrypi.com/products/raspberry-pi-pico-2/?variant=pico-2-w) | RP2350 + 2.4 GHz Wi-Fi (CYW43439), ~$7 |
+| USB cable (Micro-USB, **data** capable) | Pico to target computer |
+| 2.4 GHz Wi-Fi network | Pico and controller on the same LAN |
 
 ![Raspberry Pi Pico 2W connected to a laptop](docs/images/rpi-pico2w.jpg)
 
-### Raspberry Pi Pico 2W (< $7)
-
-| Spec | Value |
-|------|-------|
-| CPU | RP2350 dual-core Arm Cortex-M33 @ 150 MHz |
-| Architecture | Selectable Arm Cortex-M33 or Hazard3 RISC-V |
-| RAM | 520 KB SRAM |
-| Flash | 4 MB |
-| Wi-Fi | 2.4 GHz 802.11b/g/n |
-| Bluetooth | 5.2 |
-| GPIO | 26 pins (3 ADC-capable) |
-| USB | Native USB 1.1 (Host/Device) |
-| Security | Arm TrustZone, signed boot, hardware TRNG |
-
-### What You Need
-
-| Item | Purpose |
-|------|---------|
-| [Raspberry Pi Pico 2W](https://www.raspberrypi.com/products/raspberry-pi-pico-2/) (< $7) | Microcontroller with Wi-Fi |
-| USB cable (Micro-USB) | Connect Pico to target computer |
-| Any computer with Wi-Fi | Send commands via REST API |
-
-## Quick Start
-
-### 1. Flash CircuitPython
-
-1. Hold **BOOTSEL** on the Pico 2W and plug it into your computer
-2. A drive named **RP2350** appears
-3. Download [CircuitPython 10.x for Pico 2W](https://circuitpython.org/board/raspberry_pi_pico2_w/)
-4. Copy the `.uf2` file to the RP2350 drive
-5. The Pico reboots and a **CIRCUITPY** drive appears
-
-### 2. Install Libraries
-
-Download the [CircuitPython 10.x Library Bundle](https://circuitpython.org/libraries) and copy these folders to `CIRCUITPY/lib/`:
-
-- `adafruit_hid/`
-- `adafruit_httpserver/`
-
-### 3. Deploy GhostType
-
-Copy the firmware files to the CIRCUITPY drive:
-
-```bash
-# Copy the application code
-cp firmware/code.py /Volumes/CIRCUITPY/
-cp firmware/boot.py /Volumes/CIRCUITPY/
-
-# Create your Wi-Fi config
-cp firmware/settings.toml.example /Volumes/CIRCUITPY/settings.toml
-```
-
-Edit `CIRCUITPY/settings.toml` with your Wi-Fi credentials (and, optionally, a hostname):
-
-```toml
-CIRCUITPY_WIFI_SSID = "YourNetworkName"
-CIRCUITPY_WIFI_PASSWORD = "YourPassword"
-
-# Optional: reachable at http://<MDNS_HOSTNAME>.local (defaults to "pico-kbd")
-# Give each board a unique name to run several keyboards side by side.
-MDNS_HOSTNAME = "pico-kbd"
-```
-
-### 4. Connect and Use
-
-1. Plug the Pico 2W into the **target computer** via USB
-2. GhostType connects to Wi-Fi and starts the REST server
-3. It is reachable at **http://pico-kbd.local** (via mDNS) or by IP address
-
-## API Reference
-
-### Health Check
-
-```bash
-curl http://pico-kbd.local/
-# => GhostType Ready - IP: 10.0.0.141
-```
-
-### Type Text
-
-```bash
-curl -X POST http://pico-kbd.local/type \
-     -d '{"text":"Hello World"}'
-```
-
-### Press a Key
-
-```bash
-curl -X POST http://pico-kbd.local/keypress \
-     -d '{"key":"ENTER"}'
-```
-
-### Key Combination
-
-```bash
-curl -X POST http://pico-kbd.local/combo \
-     -d '{"keys":["CONTROL","C"]}'
-```
-
-### Mouse
-
-The Pico is also a USB mouse (relative movement, 5 buttons, vertical wheel). Buttons: `left`, `right`, `middle`, `back`, `forward`.
-
-| Endpoint | Body | Action |
-|----------|------|--------|
-| `POST /mouse/move` | `{"x":10,"y":-5}` | Move the pointer by an offset |
-| `POST /mouse/click` | `{"button":"left","count":2}` | Click (count 1–3; button defaults to `left`) |
-| `POST /mouse/press` | `{"button":"left"}` | Hold a button down |
-| `POST /mouse/release` | `{"button":"left"}` or `{}` | Release one button, or all buttons |
-| `POST /mouse/scroll` | `{"amount":-3}` | Scroll the wheel (max ±100 notches) |
-| `POST /mouse/drag` | `{"x":100,"y":0,"button":"left"}` | Press, move, release |
-
-Bad input (unknown button, invalid JSON, non-numeric values) returns `400`.
-
-```bash
-# Move pointer by an offset (mouse units; OS acceleration applies)
-curl -X POST http://pico-kbd.local/mouse/move   -d '{"x":100,"y":-50}'
-# Click (count 1-3 for double/triple click; button defaults to left)
-curl -X POST http://pico-kbd.local/mouse/click  -d '{"button":"right"}'
-curl -X POST http://pico-kbd.local/mouse/click  -d '{"button":"left","count":2}'
-# Hold / release a button ({} releases all)
-curl -X POST http://pico-kbd.local/mouse/press   -d '{"button":"left"}'
-curl -X POST http://pico-kbd.local/mouse/release -d '{"button":"left"}'
-# Scroll wheel (positive = up, negative = down)
-curl -X POST http://pico-kbd.local/mouse/scroll -d '{"amount":-3}'
-# Drag: press, move by offset, release
-curl -X POST http://pico-kbd.local/mouse/drag   -d '{"x":200,"y":0,"button":"left"}'
-```
-
-Notes:
-- **Relative movement only.** `x`/`y` are mouse units, not screen pixels. OS pointer acceleration scales them, so the same value can move different distances. There is no "move to x,y".
-- **Scroll direction** follows the OS setting. With macOS natural scrolling on, a positive amount scrolls the content as a physical wheel turned up would.
-- **No horizontal scroll** — the standard HID mouse report has a vertical wheel only.
-
-## Web Interface
-
-GhostType includes a browser-based remote control. Just open `client/ghosttype.html` in any browser — no install needed. Works on Windows, Mac, Linux, and even phones.
-
-![GhostType Web Interface](docs/images/ghosttype-sample-interface.png)
-
-Features:
-- Connect to the Pico by hostname or IP
-- Text box for typing strings
-- Quick buttons for Enter, Tab, Esc, Backspace, arrows
-- Shortcut buttons for common combos (Ctrl+A, Ctrl+C, Ctrl+V, Alt+Tab)
-- Ctrl+Enter keyboard shortcut to send
-
-To use: open the file in your browser, click **Connect**, type your text, and hit **Send**.
-
-> **Chrome/Edge note:** Recent Chromium-based browsers block local-network requests from pages opened via `file://` (Local Network Access enforcement), silently failing with "cannot reach". Either use Safari, serve the file from `localhost` (`python3 -m http.server` in `client/`), or disable the enforcement flag: `chrome://flags/#local-network-access-check` (Chrome) / `edge://flags/#local-network-access-check` (Edge).
-
-## Keep Alive Monitor
-
-`client/keepalive.html` is a standalone dashboard that keeps the target computer awake by sending a harmless keystroke at randomized intervals.
-
-![Keep Alive Monitor](docs/images/keepalive-monitor.png)
-
-Features:
-- **F13 heartbeat** — unassigned on macOS, so it resets the system idle timer without typing anything or triggering any action
-- **Randomized interval** — each beat is scheduled at a random delay within a configurable range (default 30s–1m 30s, set via a dual-thumb slider), so the input pattern doesn't look machine-generated
-- **Live monitor UI** — ECG-style trace that blips on every keystroke, time since last beat, countdown to the next one, and success/failure counters
-- **Beat timeline** — the last 28 heartbeats as ticks, green for delivered, red for failed
-- **Test Mode** — switches the keystroke from `F13` to a visible `H` (the whole UI turns amber as a reminder); open a text editor on the target machine to watch the heartbeats arrive
-- Host and interval settings persist in localStorage
-
-To use: open the file in your browser, set the host, click **PING** to verify connectivity, and hit **START**.
-
-Running it in a background tab works — beats are scheduled on the wall clock and never lost — but browser timer throttling can delay each beat by up to a minute, stretching the effective interval to ~1–2.5 min (still well within typical sleep timeouts). What *does* stop the heartbeat is the browser unloading the inactive tab. To prevent that, add the page to:
-
-- **Chrome:** `chrome://settings/performance` → Memory Saver → "Always keep these sites active"
-- **Edge:** `edge://settings/system/managePerformance` → "Always keep these sites active"
-- **Safari:** no action needed (no tab discarding for active pages)
-
-## CLI Client
-
-A convenience shell script is included:
-
-```bash
-# Check status
-./client/ghosttype.sh status
-
-# Type text
-./client/ghosttype.sh type "Hello World"
-
-# Press a key
-./client/ghosttype.sh key ENTER
-
-# Key combo (Ctrl+A)
-./client/ghosttype.sh combo CONTROL A
-```
-
-Set `GHOSTTYPE_HOST` to override the default hostname:
-
-```bash
-export GHOSTTYPE_HOST=10.0.0.141
-```
-
-## Available Keys
-
-Common key names for `/keypress` and `/combo`:
-
-| Category | Keys |
-|----------|------|
-| Modifiers | `CONTROL`, `SHIFT`, `ALT`, `GUI` (Win/Cmd) |
-| Navigation | `ENTER`, `TAB`, `ESCAPE`, `BACKSPACE`, `DELETE`, `SPACE` |
-| Arrows | `UP_ARROW`, `DOWN_ARROW`, `LEFT_ARROW`, `RIGHT_ARROW` |
-| Function | `F1` through `F12` |
-| Letters | `A` through `Z` |
-
-Full list: [Adafruit HID Keycode Reference](https://docs.circuitpython.org/projects/hid/en/latest/api.html#adafruit_hid.keycode.Keycode)
-
-## Project Structure
-
-```
-ghosttype/
-├── firmware/
-│   ├── code.py                  # Main application (REST server + HID keyboard/mouse)
-│   ├── boot.py                  # USB HID configuration (keyboard + mouse only)
-│   └── settings.toml.example    # Wi-Fi credentials template
-├── client/
-│   ├── ghosttype.html           # Browser-based remote control
-│   ├── keepalive.html           # Keep-awake heartbeat monitor
-│   └── ghosttype.sh             # CLI client for sending commands
-├── lib/                         # External dependencies (not checked in)
-│   ├── *.uf2                    # CircuitPython firmware and flash_nuke
-│   └── adafruit-bundle-10x/    # CircuitPython library bundle
-├── docs/
-│   ├── images/
-│   │   ├── rpi-pico2w.jpg
-│   │   └── ghosttype-sample-interface.png
-│   └── pico_w_rest_keyboard_howto.md  # Detailed technical guide
-├── LICENSE
-└── README.md
-```
-
-## How It Works
-
-1. **boot.py** runs at power-on and configures the Pico to appear as a USB keyboard and mouse only (disabling storage and serial)
-2. **code.py** connects to Wi-Fi, advertises `<MDNS_HOSTNAME>.local` (default `pico-kbd.local`) via mDNS, and starts an HTTP server on port 80
-3. When a REST request arrives (e.g. `POST /type` or `POST /mouse/click`), the Pico sends the matching USB HID keyboard or mouse reports
-4. The onboard LED flashes briefly on each keystroke, click and drag as visual confirmation
-5. The target computer receives them as normal keyboard and mouse input
-
-## Important Notes
-
-### Why boot.py Is Required
-
-Without `boot.py`, the Pico presents itself as a USB storage device, serial console, MIDI device, **and** a keyboard/mouse. Some computers (especially Windows with endpoint protection) will **block the device as malware** when they see a USB drive auto-mounting.
-
-With `boot.py` deployed, the Pico appears as **only a standard USB keyboard and mouse** — nothing else. No storage, no serial, no flags.
-
-### Development Mode vs Production Mode
-
-**Development** (editing files on the Pico):
-- Do **not** deploy `boot.py`
-- The CIRCUITPY drive stays visible so you can edit `code.py` and `settings.toml` directly
-- Plug into your Mac only
-
-**Production** (plugged into target PC):
-- Deploy `boot.py` to the CIRCUITPY drive
-- Unplug and re-plug the Pico (no need to hold BOOTSEL)
-- The target PC will only see a keyboard and mouse
-
-### Recovering from boot.py (BOOTSEL Reset)
-
-Once `boot.py` is active, the CIRCUITPY drive is hidden. To edit files again:
-
-1. **Unplug** the Pico from any computer
-2. **Hold the BOOTSEL button** (the larger button on the board)
-3. **While holding it**, plug the USB cable into your Mac
-4. **Release** the button — a drive called **RP2350** appears
-5. **Erase the flash** using `picotool` (install via `brew install picotool`):
-   ```bash
-   picotool erase --all -f
+## Install
+
+1. **CircuitPython 10.x**: hold **BOOTSEL**, plug the Pico into your computer, copy
+   the [CircuitPython 10.x UF2 for Pico 2 W](https://circuitpython.org/board/raspberry_pi_pico2_w/)
+   to the `RP2350` drive. A `CIRCUITPY` drive appears.
+2. **Library**: from the [CircuitPython 10.x bundle](https://circuitpython.org/libraries)
+   copy `adafruit_hid/` to `CIRCUITPY/lib/`. (`adafruit_httpserver` is no longer used.)
+3. **Settings**: `cp firmware/settings.toml.example /Volumes/CIRCUITPY/settings.toml` and edit:
+   ```toml
+   CIRCUITPY_WIFI_SSID = "YourNetwork"
+   CIRCUITPY_WIFI_PASSWORD = "YourPassword"
+   MDNS_HOSTNAME = "pico-kbd"          # unique per board, must contain a hyphen
+   # GHOSTTYPE_TOKEN = "long-random"   # optional: require X-Token header
    ```
-   > **Why not just re-flash the `.uf2`?** Re-flashing CircuitPython preserves the existing filesystem, so `boot.py` survives and hides USB storage again on reboot. A full erase wipes the filesystem including `boot.py`.
-6. The Pico reboots back into BOOTSEL mode — **flash CircuitPython**:
-   ```bash
-   picotool load adafruit-circuitpython-raspberry_pi_pico2_w-en_US-*.uf2 -f
-   picotool reboot
-   ```
-7. The **CIRCUITPY** drive appears with a clean filesystem
-8. Re-copy your libraries (`adafruit_hid/`, `adafruit_httpserver/`), `settings.toml`, and `code.py`
-9. Test **without** `boot.py` first, then deploy `boot.py` last to lock it down
+4. **Code**: copy `firmware/code.py`, `firmware/index.html`, then `firmware/boot.py` **last**.
+   Create an empty file `CIRCUITPY/ghosttype_dev` first if you want to keep the
+   USB drive and serial console while testing (development mode).
+5. **Unplug and replug** (boot.py only runs at power-on). Plug into the target.
+   On macOS the target shows **"Allow accessory to connect?"**: click **Allow**.
+6. Check: `curl http://pico-kbd.local/info` (or use the IP, see gotchas).
 
-This always works regardless of what software is on the device — BOOTSEL is a hardware-level recovery built into the RP2350 chip.
+## Pointer model
 
-**The board has two buttons:**
+GhostType has **one absolute pointer** and no relative mouse:
 
-| Button | Purpose |
-|--------|---------|
-| **BOOTSEL** (larger) | Hold while plugging in to enter bootloader recovery mode |
-| **RUN** (smaller) | Reboots the Pico (does NOT bypass boot.py) |
+- Positions are **device units 0..32767** on each axis. The host maps them
+  linearly onto **the display the pointer is currently on** (measured on macOS).
+- There is **no pointer acceleration**: the same units always land on the same pixel.
+- GhostType remembers where it last put the pointer (`pos`). Every pointer report
+  (move, click, scroll) is sent **at that position**.
+- "Relative" moves (`/mouse/move`) are exact offsets from `pos` in device units.
+- To convert from screen pixels: `units = px / (width_px - 1) * 32767`. If you see
+  the screen through a capture card or a scaled screenshot, calibrate once
+  (`client/ghosttype.py calibrate`, see below).
 
-### Updating Firmware Without Losing settings.toml
+Why not a relative mouse too: both would share one USB HID interface, and macOS
+then either ignores the relative mouse's buttons or ends a held button on every
+absolute move (drags break). CircuitPython cannot split them. Details in `firmware/boot.py`.
 
-The full erase above also deletes `settings.toml` (Wi-Fi credentials, hostname). To update the code on a locked-down Pico and keep its settings, edit the filesystem image directly with `picotool`:
+## API reference
 
-1. Enter BOOTSEL mode (hold BOOTSEL while plugging in)
-2. Find the filesystem start: `picotool info -a` → the FAT filesystem begins at the `embedded drive` address (`0x10181000` on CircuitPython 10.1.4 for Pico 2W)
-3. Dump the flash and cut out the filesystem:
-   ```bash
-   picotool save -r 0x10000000 0x10400000 flash.bin    # keep this as a backup
-   dd if=flash.bin of=fs.img bs=4096 skip=$((0x181))
-   ```
-4. Mount it, copy the new files, unmount:
-   ```bash
-   hdiutil attach -imagekey diskimage-class=CRawDiskImage -mountpoint ./fs fs.img
-   cp firmware/code.py firmware/boot.py firmware/index.html ./fs/
-   hdiutil detach ./fs
-   ```
-5. Write it back and reboot:
-   ```bash
-   picotool load -o 0x10181000 fs.img -t bin
-   picotool reboot
-   ```
+Plain HTTP on port 80, JSON bodies. Every POST may include `"id": "<unique>"`:
+a repeated id is **not executed again**; the first reply is returned with header
+`X-GhostType-Replay: 1`. The last 64 ids are remembered.
 
-Tip: to test new code first, rename `boot.py` in the image (e.g. `boot.py.off`). The Pico then keeps its CIRCUITPY drive and serial console. When the tests pass, copy `boot.py` back and unplug/replug the Pico.
+Errors: `400` bad input (nothing was done), `401` bad/missing `X-Token`,
+`503` USB host not ready (see gotchas), `500` action failed (all keys and buttons
+were released). Error bodies are plain text that says what was wrong.
 
-> `flash.bin` and `fs.img` contain your Wi-Fi password in plaintext. Delete them when done.
+### Device
 
-### mDNS Hostname
+| Method, path | Body | Reply |
+|---|---|---|
+| `GET /info` | - | JSON: version, ip, hostname, `usb_ready`, `usb_error`, `pos`, `features`, free memory |
+| `GET /status` | - | `GhostType Ready - IP: 10.0.0.5 - USB ready` (text) |
+| `GET /` | - | browser control page |
+| `POST /reset` | `{}` | release all keys and buttons |
+| `POST /reboot` | `{"hard": false}` | reply, then reload `code.py` (soft, ~4 s) or reset the chip (hard, re-runs boot.py) |
 
-The default hostname is `pico-kbd.local`. To change it, set `MDNS_HOSTNAME` in `settings.toml` (no code edit needed) — e.g. `MDNS_HOSTNAME = "pico-kbd-2"`. Give each board a unique name to run multiple keyboards on the same network. The hostname **must contain a hyphen** to work reliably with mDNS.
+### Keyboard
 
-If `pico-kbd.local` resolves intermittently (or only by IP), the cause is usually Wi-Fi **power-save mode** on the Pico: the sleeping radio misses the multicast packets that mDNS queries are sent over. `code.py` disables it after connecting (`wifi.radio.power_management = wifi.PowerManagement.NONE`) — this also cuts request latency from ~100ms to ~6ms.
+| Method, path | Body | Notes |
+|---|---|---|
+| `POST /type` | `{"text": "Hello"}` | US layout, ~50 chars/s. Text is checked first: any character the US layout cannot type gives `400` and **nothing** is typed. Newline `\n` presses Enter. |
+| `POST /keypress` | `{"key": "ENTER"}` | one key (press + release) |
+| `POST /combo` | `{"keys": ["cmd", "space"]}` or `{"keys": "cmd+space"}` | press all, release all |
+| `POST /key/down` | `{"keys": ["shift"]}` | hold keys (for shift-click, cmd-drag, ...) |
+| `POST /key/up` | `{"keys": ["shift"]}` or `{"keys": "all"}` | release |
 
-## Security Implications
+**Key names**: Adafruit [`Keycode`](https://docs.circuitpython.org/projects/hid/en/latest/api.html#adafruit_hid.keycode.Keycode)
+names (`A`..`Z`, `ENTER`, `TAB`, `ESCAPE`, `BACKSPACE`, `DELETE`, `SPACE`, `F1`..`F24`,
+`UP_ARROW`, `HOME`, `PAGE_UP`, `GUI`, `CONTROL`, `ALT`, `SHIFT`, ...), case-insensitive,
+plus aliases: `cmd command win super meta` → GUI, `ctrl`, `opt option` → ALT, `esc`,
+`return`, `del`, `bksp`, `up down left right`, `pgup pgdn`, digits `0`..`9`, and
+punctuation `- = [ ] \ ; ' ` , . /`.
 
-GhostType is a powerful tool — it can type anything on any computer it's plugged into. Please understand the risks before using it, even on your home network.
+### Pointer
 
-### 1. No Authentication
+| Method, path | Body | Notes |
+|---|---|---|
+| `POST /mouse/abs` | `{"x": 16383, "y": 16383, "steps": 1, "interval_ms": 0}` | absolute move; `steps > 1` glides (apps see motion) |
+| `POST /mouse/move` | `{"x": 500, "y": -200, "steps": 1, "interval_ms": 0}` | exact offset from `pos` (device units), clamped to the edge |
+| `POST /mouse/pos` | `{}` | `{"pos": [x, y]}` - where GhostType last put the pointer |
+| `POST /mouse/click` | `{"button": "left", "count": 1, "mods": ["cmd"], "hold_ms": 15}` | at `pos`; buttons `left right middle back forward`; count 1-3 |
+| `POST /mouse/press` | `{"button": "left"}` | hold |
+| `POST /mouse/release` | `{"button": "left"}` or `{}` | `{}` releases all buttons |
+| `POST /mouse/scroll` | `{"amount": -3, "pan": 2}` | `amount` vertical notches (+ = wheel up), `pan` horizontal (+ = right); max ±100 |
+| `POST /mouse/drag` | `{"abs_x": 24000, "abs_y": 9000, "steps": 20, "interval_ms": 8}` or `{"x": -3000, "y": 0}` | press at `pos`, glide, release |
 
-The REST API has **zero authentication**. Anyone on the same Wi-Fi network can send keystrokes and mouse input to the target computer without any password or token:
+### Batch
 
-```bash
-curl -X POST http://pico-kbd.local/type -d '{"text":"anything"}'
+`POST /batch` with `{"steps": [ ... ]}` runs up to 500 steps in **one request**.
+All steps are validated first; if one is bad, **nothing runs** (`400 step N: ...`).
+
+```json
+{"steps": [
+  {"op": "abs", "x": 8000, "y": 5000},
+  {"op": "click"},
+  {"op": "type", "text": "hello"},
+  {"op": "key", "keys": "enter"},
+  {"op": "press"}, {"op": "sleep", "ms": 40},
+  {"op": "abs", "x": 20000, "y": 5000, "steps": 25, "interval_ms": 8},
+  {"op": "release"}
+]}
 ```
 
-This includes guests on your Wi-Fi, compromised IoT devices, or any other device on the network.
+Ops: `type{text}` `key{keys}` `key_down{keys}` `key_up{keys}` `abs{x,y,steps,interval_ms}`
+`move{x,y,steps,interval_ms}` `press{button}` `release{button}` `click{button,count,mods,hold_ms}`
+`scroll{amount,pan}` `sleep{ms}` (max 10 s each).
 
-### 2. Plaintext HTTP
+## Python client (`client/ghosttype.py`)
 
-All traffic between your computer and the Pico is **unencrypted HTTP**. Anyone sniffing your network can see exactly what you are typing through GhostType. The Pico does not have the resources to support HTTPS/TLS.
+Standard library only. Adds a unique `id` to every request (retries are safe),
+sends each request in one packet, scales timeouts with the work, and raises
+`GhostTypeError(status, message)`.
 
-### 3. CORS Wildcard
+```python
+from ghosttype import GhostType, Screen
+gt = GhostType("10.0.0.5")            # or env GHOSTTYPE_HOST
+gt.info(); gt.type("hello"); gt.key("cmd+space")
+sc = Screen.load()                     # calibrated pixel -> unit mapping
+gt.batch([{"op": "abs", "x": sc.to_abs(640, 360)[0], "y": sc.to_abs(640, 360)[1]}, {"op": "click"}])
+```
 
-The firmware uses `Access-Control-Allow-Origin: *` so that the browser-based client works. This means if you visit a **malicious website** from any device on your network, that website's JavaScript could silently send keystrokes or mouse input to `pico-kbd.local` through your browser — without you knowing.
+CLI (`python3 client/ghosttype.py help`):
 
-### 4. Wi-Fi Credentials on the Device
+```
+info | status | reset | reboot [hard]
+type TEXT          key KEYS         keydown KEYS     keyup [KEYS]
+abs X Y            move DX DY       pos
+moveto PX PY       moveby DPX DPY   clickat PX PY [BUTTON] [COUNT]
+dragto PX PY       click [BUTTON] [COUNT] [MODS]     press | release
+scroll N [PAN]     batch JSON
+calibrate start [W H] | point1 PX PY | point2 PX PY | show
+```
 
-Your Wi-Fi password is stored in **plaintext** in `settings.toml` on the Pico's flash memory. Anyone with physical access to the Pico can hold BOOTSEL, re-flash CircuitPython, and read your Wi-Fi password.
+**Calibration** (when you see the target through a capture card or scaled
+screenshots). Nothing is detected automatically - you look and report:
 
-### 5. No Rate Limiting
+1. `calibrate start 1920 1080` - your pixel space size; pointer goes to device point 25 %,25 %.
+2. Look at the screen, find the pointer **tip**: `calibrate point1 PX PY`. Pointer goes to 75 %,75 %.
+3. Look again: `calibrate point2 PX PY`. Mapping saved to `~/.config/ghosttype/screen-<name>.json`
+   (`GHOSTTYPE_SCREEN` selects the name).
+4. Check: `moveto` a known spot and look. Redo if off by more than 2-3 px.
 
-There is no throttling or rate limiting on the API. A malicious actor could flood the Pico with thousands of keypress requests.
+## Guide for AI agents
 
-### 6. The Target PC Cannot Distinguish GhostType from a Real Keyboard or Mouse
+1. **Find the right board first.** `GET /info` returns `hostname`, `version` and
+   `usb_ready`. Several boards may be on one LAN: match `hostname`. Use the IP
+   from `/info` afterwards (mDNS lookups can be slow or fail).
+2. **`usb_ready: false`** means the target has not accepted the device (asleep,
+   locked, or a macOS "Allow accessory" prompt). Keyboard/mouse calls return 503
+   until it is fixed; a human may need to click Allow.
+3. **Look, act, look.** GhostType is blind. After every action that matters,
+   check the screen (capture card, screenshot) before the next one.
+4. **Position, then click, in one batch**: `[{"op":"abs",...},{"op":"sleep","ms":30},{"op":"click"}]`.
+   Never click without setting the position: if a person moved the real mouse,
+   the click first jumps back to the last GhostType position.
+5. **Use batches** for anything with more than 2 steps: one request is ~40 ms;
+   a drag or form fill in one batch is faster and cannot be interrupted halfway.
+6. **Retries are safe only with the same `id`.** The Python client handles this.
+   Never re-send `/type` or a click with a new id after a timeout: it may have run.
+7. **Text**: only characters on a US keyboard. Check for `400 Cannot type`. For
+   other characters use the target's own input methods (e.g. paste from a file).
+8. **Drags**: `press` → `sleep 40` → `abs` with `steps` 15-30 and `interval_ms` 8 →
+   `sleep 40` → `release`. Apps need the intermediate motion.
+9. **Separate clicks at one spot need > 0.5 s between them**, or the OS counts
+   them as a double/triple click. For a double-click use `count: 2`.
+10. **Something stuck?** `POST /reset` releases every key and button. `POST /reboot`
+    restarts the firmware without touching the USB cable.
+11. **Destructive keys**: combos like `cmd+q`, `cmd+w`, `alt+f4`, `ctrl+alt+del` act
+    on whatever has focus. Confirm focus on the screen first.
 
-The target computer sees a standard USB keyboard and mouse. There is no way for it to tell the difference between GhostType input and a human typing or moving the mouse. Antivirus and endpoint protection will not flag the input.
+## Gotchas and limits
 
-### Recommendations
+| Topic | Detail |
+|---|---|
+| Multiple displays | The 0..32767 range covers **only the display the pointer is on**. GhostType cannot move the pointer to another display. Use one display or mirroring on the target. |
+| Real mouse in use | Every GhostType pointer report is sent at GhostType's last position, so the pointer jumps back there. Always send a position before clicking. |
+| Scroll direction | Follows the target's setting (macOS natural scrolling inverts it). Look after scrolling. One notch = one report, 10 ms apart. |
+| Double-click merge | Clicks at the same spot within the OS double-click time (~0.5 s) merge into multi-clicks. |
+| Keyboard layout | US only. The target must use a US (or compatible) layout, or typed characters differ. |
+| Typing speed | ~50 chars/s; a 2,000 char text takes ~40 s. The client scales its timeout; split very long texts. |
+| Latency | ~30-50 ms per request on a quiet LAN (median), up to ~130 ms. One request at a time; parallel clients queue. |
+| mDNS | `*.local` can resolve slowly or not at all from some tools (curl). Prefer the IP from `/info`. |
+| macOS approval | A new or changed USB device needs "Allow accessory to connect" on the target. Until then `usb_ready` is false. |
+| Sleep / lock | A sleeping target may not accept HID; a locked screen accepts only the password field. |
+| Request size | Max 16 KB body, 500 batch steps, 10 s per sleep step. |
+| Not supported | Non-US characters, touch gestures, absolute pointer across displays, media keys, BIOS boot keyboard. |
 
-- **Use on a trusted/private network only** — your Wi-Fi password is the primary security barrier
-- **Never expose to the internet** — GhostType should only be reachable on your local network
-- **Be aware of physical access risks** — anyone who can touch the Pico can read your Wi-Fi credentials
-- **Consider adding an API token** — modify `code.py` to check for a secret header or query parameter before accepting commands
-- **Disconnect when not in use** — unplug the Pico from the target computer when you don't need it
+## Updating the firmware
+
+`tools/update_fs.sh` updates the files on a locked-down (production) Pico and keeps
+`settings.toml`:
+
+1. Hold **BOOTSEL** while plugging the Pico into your Mac (needs `brew install picotool`).
+2. `tools/update_fs.sh --prod` (HID only) or `--dev` (also USB drive + serial console).
+   It saves a full flash backup first (contains the Wi-Fi password: delete it after),
+   copies `code.py`, `boot.py`, `index.html` and `lib/adafruit_hid`, and reboots.
+3. `--backup` only saves the backup.
+
+In development mode, edit files on `CIRCUITPY` directly. Auto-reload is **off**
+(macOS writes metadata to the drive at random times, which would reload code.py
+mid-action): apply changes with `POST /reboot` (soft) or `{"hard": true}` after
+changing `boot.py`. To go to production: delete `CIRCUITPY/ghosttype_dev` and
+`POST /reboot {"hard": true}`.
+
+**Full recovery** (always works): BOOTSEL, then `picotool erase --all -f`,
+reflash the CircuitPython UF2, and install again. This also erases `settings.toml`.
+
+## Testing
+
+`tests/test_device.py` checks a board plugged into **the Mac you run it on**:
+it opens a full-screen sink window (`tests/sink.swift`) that logs every input
+event, drives the board and compares. 22 checks: typing (all US symbols),
+rejection of non-US text, combos, key hold, idempotent ids, batch validation,
+absolute accuracy (±1 px), exact relative moves, clicks/right/double/cmd-click,
+vertical and horizontal scroll, absolute and relative drags, malformed requests,
+`/reset`, latency and soft reboot.
+
+```sh
+python3 tests/test_device.py --host 10.0.0.5     # do not touch mouse/keyboard (~60 s)
+```
+
+It warps the pointer to the main screen first (`tests/ptr.swift`) and stops before
+typing if the sink window does not have focus.
+
+## Security
+
+There is **no encryption** (plain HTTP) and, unless `GHOSTTYPE_TOKEN` is set,
+**no authentication**: anyone on the LAN can type on the target. The CORS header
+is `*`, so a web page you visit could send requests too (set a token to block
+this). `settings.toml` holds the Wi-Fi password in plain text on the board.
+Use a trusted network, set a token, and unplug the board when not in use.
+With a token set, `/`, `/status` and `/info` stay open, but the browser control
+page cannot send commands (it does not send the token); use the CLI/client.
+
+## Project structure
+
+```
+firmware/  boot.py (USB identity, dev/prod mode)  code.py (server + HID)  index.html  settings.toml.example
+client/    ghosttype.py (Python client + CLI)  ghosttype.html  keepalive.html  ghosttype.sh
+tools/     update_fs.sh (update a BOOTSEL board, keep settings)
+tests/     test_device.py  sink.swift  ptr.swift
+docs/      images, older how-to guide
+```
 
 ## License
 
-MIT - See [LICENSE](LICENSE) for details.
+MIT - see [LICENSE](LICENSE).

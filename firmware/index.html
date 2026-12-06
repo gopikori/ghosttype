@@ -159,6 +159,7 @@
   <div class="subtitle">Wi-Fi Keyboard Remote</div>
 
   <div id="status" class="status pending">Connecting...</div>
+  <input type="password" id="token" placeholder="token (only if GHOSTTYPE_TOKEN is set)" style="width:100%; box-sizing:border-box; margin:6px 0; padding:6px; background:transparent; color:inherit; border:1px solid #444; border-radius:6px;">
 
   <textarea id="text" placeholder="Type here, then tap Send..."></textarea>
 
@@ -221,13 +222,23 @@ async function checkStatus() {
   }
 }
 
+const tokenInput = document.getElementById("token");
+tokenInput.value = localStorage.getItem("ghosttype_token") || "";
+tokenInput.addEventListener("change", () => localStorage.setItem("ghosttype_token", tokenInput.value));
+
+// Throws on HTTP errors (400 cannot type, 401 token, 503 USB not ready) so
+// the callers show them in red instead of as success.
 async function postCmd(path, payload) {
+  const headers = { "Content-Type": "application/json" };
+  if (tokenInput.value) headers["X-Token"] = tokenInput.value;
   const res = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: headers,
     body: JSON.stringify(payload),
   });
-  return await res.text();
+  const text = await res.text();
+  if (!res.ok) throw new Error(res.status + " " + text);
+  return text;
 }
 
 async function sendType() {

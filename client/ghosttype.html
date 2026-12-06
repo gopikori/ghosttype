@@ -215,6 +215,7 @@
 
   <div class="host-row">
     <input type="text" id="host" value="http://pico-kbd.local" placeholder="http://pico-kbd.local">
+    <input type="password" id="token" placeholder="token (optional)" title="GHOSTTYPE_TOKEN, if set on the board" style="flex:0 0 130px; min-width:0;">
     <button onclick="checkStatus()">Connect</button>
   </div>
   <div id="status" class="status pending">Not connected</div>
@@ -271,19 +272,49 @@ function getHost() {
   return hostInput.value.replace(/\/+$/, "");
 }
 
+// Host + token are remembered (localStorage) for the next visit.
+const tokenInput = document.getElementById("token");
+const CONN_KEY = "ghosttype_conn";
+try {
+  const c = JSON.parse(localStorage.getItem(CONN_KEY)) || {};
+  if (c.host) hostInput.value = c.host;
+  if (c.token) tokenInput.value = c.token;
+} catch (e) {}
+function saveConn() {
+  localStorage.setItem(CONN_KEY, JSON.stringify({ host: hostInput.value, token: tokenInput.value }));
+}
+hostInput.addEventListener("change", saveConn);
+tokenInput.addEventListener("change", saveConn);
+
 function setStatus(msg, type) {
   statusEl.textContent = msg;
   statusEl.className = "status " + type;
 }
 
+// One place for every request: sends the token, and turns HTTP errors
+// (400 cannot type, 401 token, 503 USB not ready) into exceptions so they
+// are shown in red instead of as success.
+async function api(path, payload, timeoutMs) {
+  const headers = {};
+  if (tokenInput.value) headers["X-Token"] = tokenInput.value;
+  const opts = { headers: headers, signal: AbortSignal.timeout(timeoutMs || 10000) };
+  if (payload !== undefined) {
+    opts.method = "POST";
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(payload);
+  }
+  const res = await fetch(getHost() + path, opts);
+  const text = await res.text();
+  if (!res.ok) throw new Error(res.status + " " + text);
+  return text;
+}
+
 async function checkStatus() {
   setStatus("Connecting...", "pending");
   try {
-    const res = await fetch(getHost() + "/", { signal: AbortSignal.timeout(5000) });
-    const text = await res.text();
-    setStatus("Connected: " + text, "ok");
+    setStatus("Connected: " + await api("/status"), "ok");
   } catch (e) {
-    setStatus("Cannot reach " + getHost(), "err");
+    setStatus(e.name === "TypeError" || e.name === "TimeoutError" ? "Cannot reach " + getHost() : e.message, "err");
   }
 }
 
@@ -291,47 +322,24 @@ async function sendType() {
   const text = textArea.value;
   if (!text) return;
   try {
-    const res = await fetch(getHost() + "/type", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: text }),
-    });
-    const result = await res.text();
-    setStatus(result, "ok");
+    // ~50 chars/s on the device: allow time for long texts
+    setStatus(await api("/type", { text: text }, 10000 + text.length * 40), "ok");
     saveToHistory(text);
     textArea.value = "";
     textArea.focus();
   } catch (e) {
-    setStatus("Send failed: " + e.message, "err");
+    setStatus("Send failed: " + e.message, "err");   // text kept for editing
   }
 }
 
 async function sendKey(key) {
-  try {
-    const res = await fetch(getHost() + "/keypress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: key }),
-    });
-    const result = await res.text();
-    setStatus(result, "ok");
-  } catch (e) {
-    setStatus("Send failed: " + e.message, "err");
-  }
+  try { setStatus(await api("/keypress", { key: key }), "ok"); }
+  catch (e) { setStatus("Send failed: " + e.message, "err"); }
 }
 
 async function sendCombo(keys) {
-  try {
-    const res = await fetch(getHost() + "/combo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keys: keys }),
-    });
-    const result = await res.text();
-    setStatus(result, "ok");
-  } catch (e) {
-    setStatus("Send failed: " + e.message, "err");
-  }
+  try { setStatus(await api("/combo", { keys: keys }), "ok"); }
+  catch (e) { setStatus("Send failed: " + e.message, "err"); }
 }
 
 // Ctrl+Enter to send

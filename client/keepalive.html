@@ -380,6 +380,7 @@
 
   <div class="host-row">
     <input type="text" id="host" value="http://pico-kbd.local" placeholder="http://pico-kbd.local">
+    <input type="password" id="token" placeholder="token (optional)" title="GHOSTTYPE_TOKEN, if set on the board" style="flex:0 0 120px; min-width:0;">
     <button id="checkBtn">PING</button>
   </div>
 
@@ -433,12 +434,14 @@ function loadSettings() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) {}
   hostInput.value = s.host || "http://pico-kbd.local";
+  $("token").value = s.token || "";
   minSlider.value = s.minSec || 30;
   maxSlider.value = s.maxSec || 90;
 }
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({
     host: hostInput.value,
+    token: $("token").value,
     minSec: +minSlider.value,
     maxSec: +maxSlider.value,
   }));
@@ -549,9 +552,11 @@ async function sendBeat() {
 
   let ok = false, detail = "";
   try {
+    const headers = { "Content-Type": "application/json" };
+    if ($("token").value) headers["X-Token"] = $("token").value;
     const res = await fetch(getHostUrl() + "/keypress", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: headers,
       body: JSON.stringify({ key: key }),
       // generous timeout: .local lookups can stall ~5s waiting for a
       // never-answered IPv6 (AAAA) query before falling back to IPv4
@@ -644,13 +649,15 @@ $("testMode").addEventListener("change", (e) => {
 $("checkBtn").addEventListener("click", async () => {
   setStatus("pinging " + getHostUrl() + " …", "");
   try {
-    const res = await fetch(getHostUrl() + "/", { signal: AbortSignal.timeout(10000) });
-    setStatus("connected: " + (await res.text()), "ok");
+    const res = await fetch(getHostUrl() + "/status", { signal: AbortSignal.timeout(10000) });
+    const text = await res.text();
+    setStatus((res.ok ? "connected: " : "error " + res.status + ": ") + text, res.ok ? "ok" : "err");
   } catch (e) {
     setStatus("cannot reach " + getHostUrl(), "err");
   }
 });
 hostInput.addEventListener("change", saveSettings);
+$("token").addEventListener("change", saveSettings);
 
 // ---------- init ----------
 loadSettings();

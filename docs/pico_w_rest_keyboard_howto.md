@@ -1,3 +1,6 @@
+> **Outdated (v1, keyboard only, adafruit_httpserver).** The current guide, API
+> and agent rules are in the top-level [README.md](../README.md).
+
 # Pico 2W REST-Controlled USB Keyboard Emulator
 
 Author: Generated Guide\
