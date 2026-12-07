@@ -21,3 +21,8 @@ settings.toml
 # Python
 __pycache__/
 *.pyc
+
+# Python packaging build output
+*.egg-info/
+build/
+dist/
