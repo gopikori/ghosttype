@@ -152,7 +152,17 @@ Ops: `type{text}` `key{keys}` `key_down{keys}` `key_up{keys}` `abs{x,y,steps,int
 
 ## Python client (`client/ghosttype.py`)
 
-Standard library only. Adds a unique `id` to every request (retries are safe),
+Install (standard library only, Python 3.9+), pinned to a release tag:
+
+```sh
+pip install "ghosttype @ git+https://github.com/gopikori/ghosttype@v2.0.0#subdirectory=client"
+# or run without installing:
+uvx --from "git+https://github.com/gopikori/ghosttype@v2.0.0#subdirectory=client" ghosttype info
+```
+
+The single file `client/ghosttype.py` also works on its own (`python3 client/ghosttype.py help`).
+
+Adds a unique `id` to every request (retries are safe),
 sends each request in one packet, scales timeouts with the work, and raises
 `GhostTypeError(status, message)`.
 

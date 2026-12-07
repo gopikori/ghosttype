@@ -25,6 +25,7 @@ import sys
 import time
 import uuid
 
+__version__ = "2.0.0"
 ABS_MAX = 32767
 CONFIG_DIR = os.path.expanduser(os.environ.get("GHOSTTYPE_CONFIG_DIR", "~/.config/ghosttype"))
 
@@ -352,8 +353,13 @@ def main(argv):
     return 0
 
 
-if __name__ == "__main__":
+def cli():
+    """Console entry point (`ghosttype` command when installed as a package)."""
     try:
         sys.exit(main(sys.argv[1:]))
     except GhostTypeError as e:
         sys.exit(f"ghosttype: {e}")
+
+
+if __name__ == "__main__":
+    cli()
