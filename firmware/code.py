@@ -523,7 +523,7 @@ def info():
     }
 
 
-# Legacy text endpoints kept for client/ghosttype.html, keepalive.html, ghosttype.sh.
+# Legacy text endpoints, used by client/hub.html and ghosttype.sh.
 def handle(method, path, headers, body):
     """Return (status, content_type, body). Raises BadRequest / NotReady."""
     if method == "OPTIONS":

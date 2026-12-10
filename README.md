@@ -24,7 +24,7 @@ Python client with screen calibration, ~40 ms requests, and a self-healing
 start-up. Old endpoints (`/type`, `/keypress`, `/combo`, `/mouse/*`) still work.
 
 **Contents:** [Hardware](#hardware) · [Install](#install) · [Pointer model](#pointer-model) ·
-[API reference](#api-reference) · [Python client](#python-client-clientghosttypepy) ·
+[API reference](#api-reference) · [Browser hub](#browser-hub-clienthubhtml) · [Python client](#python-client-clientghosttypepy) ·
 [Guide for agents](#guide-for-ai-agents) · [Gotchas and limits](#gotchas-and-limits) ·
 [Updating the firmware](#updating-the-firmware) · [Testing](#testing) · [Security](#security)
 
@@ -149,6 +149,43 @@ All steps are validated first; if one is bad, **nothing runs** (`400 step N: ...
 Ops: `type{text}` `key{keys}` `key_down{keys}` `key_up{keys}` `abs{x,y,steps,interval_ms}`
 `move{x,y,steps,interval_ms}` `press{button}` `release{button}` `click{button,count,mods,hold_ms}`
 `scroll{amount,pan}` `sleep{ms}` (max 10 s each).
+
+## Browser hub (`client/hub.html`)
+
+One page in one browser tab for all your boards. Open the file in a browser
+(`file://` works, nothing to install). It talks to each board over its REST API.
+
+![GhostType Hub: keyboard view](docs/images/hub-keyboard.png)
+
+- **Machines** (left): one row for each board, with an online dot and a keepalive
+  countdown. The first machine is `http://pico-kbd.local`. **✎ Edit** changes the
+  name, host, token and colour; **Test** checks the board and the token.
+  **+ Add machine** adds another board.
+- **Keyboard**: type text and send it (`Ctrl+Enter`), or send a key or combo.
+  The send button and the colour show which machine gets the input. Each machine
+  has its own draft and the last 20 sent messages (🕘).
+- **KeepAlive**: on each beat, presses `F13` (does nothing on macOS, but resets
+  the idle timer) and/or moves the pointer ~15 px and back. The beat time is random
+  between two limits (10 s - 5 min). **Test mode** sends `H`, so you can see it in
+  a text editor. Keepalive runs for every machine at the same time, also when that
+  machine is not on screen. **Start keepalive on all** starts or pauses all of them.
+
+![GhostType Hub: keepalive view](docs/images/hub-keepalive.png)
+
+Shortcuts: `Alt+1`…`9` switch machine, `Alt+K` keyboard, `Alt+L` keepalive.
+On a phone the machines become a row of chips at the top:
+
+![GhostType Hub on a phone](docs/images/hub-phone.png)
+
+Notes:
+- Settings are saved in the browser (`localStorage`), so they stay for that browser
+  and that file location. Keepalives that were on start again after a reload.
+- Keepalive runs only while the tab is open. Browsers slow down background tabs,
+  so a beat can come a little late, but it is not lost.
+- The token field is used only if the board has `GHOSTTYPE_TOKEN`. If a board asks
+  for one, a yellow **Set token** bar shows.
+- The mouse nudge returns the pointer to where **GhostType** last put it. If you
+  moved the real mouse after that, the pointer jumps there (see [Pointer model](#pointer-model)).
 
 ## Python client (`client/ghosttype.py`)
 
@@ -284,14 +321,15 @@ There is **no encryption** (plain HTTP) and, unless `GHOSTTYPE_TOKEN` is set,
 is `*`, so a web page you visit could send requests too (set a token to block
 this). `settings.toml` holds the Wi-Fi password in plain text on the board.
 Use a trusted network, set a token, and unplug the board when not in use.
-With a token set, `/`, `/status` and `/info` stay open, but the browser control
-page cannot send commands (it does not send the token); use the CLI/client.
+With a token set, `/`, `/status` and `/info` stay open, but the page the board
+serves at `/` cannot send commands (it does not send the token). Use
+`client/hub.html` (set the token with **✎ Edit**) or the CLI/client.
 
 ## Project structure
 
 ```
 firmware/  boot.py (USB identity, dev/prod mode)  code.py (server + HID)  index.html  settings.toml.example
-client/    ghosttype.py (Python client + CLI)  ghosttype.html  keepalive.html  ghosttype.sh
+client/    ghosttype.py (Python client + CLI)  hub.html (browser hub: all boards in one tab)  ghosttype.sh
 tools/     update_fs.sh (update a BOOTSEL board, keep settings)
 tests/     test_device.py  sink.swift  ptr.swift
 docs/      images, older how-to guide

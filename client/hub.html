@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#12161d">
+<title>GhostType Hub</title>
+<style>
+  :root {
+    --bg: #0e1116; --side: #12161d; --panel: #171c24; --edge: #232a35;
+    --ink: #e3e8ef; --dim: #7d8794; --faint: #2c3440;
+    --ok: #3ddc97; --bad: #ff5d5d; --warn: #ffb454;
+    --c: #5aa9ff;   /* colour of the selected machine */
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); display: flex; font-size: 13px;
+         height: 100vh; height: 100dvh; overflow: hidden; }
+  button, input, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+  button { cursor: pointer; }
+  kbd { font-family: inherit; font-size: 10px; border: 1px solid var(--faint); border-radius: 4px; padding: 0 4px; }
+
+  /* ---------- sidebar: machines ---------- */
+  aside { width: 260px; flex-shrink: 0; background: var(--side); border-right: 1px solid var(--edge);
+          display: flex; flex-direction: column; padding: 16px 10px; gap: 6px; overflow-y: auto; }
+  .brand { font-weight: 700; letter-spacing: .08em; font-size: 13px; padding: 0 8px 10px; color: var(--dim); }
+  .brand b { color: var(--ink); }
+  #machines { display: flex; flex-direction: column; gap: 4px; }
+  .m { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px;
+       border: 1px solid transparent; cursor: pointer; position: relative; background: none; text-align: left; width: 100%; }
+  .m:hover { background: #181e27; }
+  .m.sel { background: var(--panel); border-color: var(--edge); }
+  .m.sel::before { content: ""; position: absolute; left: -10px; top: 10px; bottom: 10px;
+                   width: 3px; border-radius: 2px; background: var(--mc); }
+  .swatch { width: 30px; height: 30px; border-radius: 8px; background: var(--mc, var(--c));
+            display: grid; place-items: center; font-weight: 700; color: #0e1116; flex-shrink: 0; }
+  .m .info { flex: 1; min-width: 0; }
+  .m .name, .m .host { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m .name { font-weight: 600; }
+  .m .host { font-size: 11px; color: var(--dim); }
+  .m .state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .dot.on { background: var(--ok); }
+  .dot.off { background: var(--bad); }
+  .pill { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: rgba(61,220,151,.15);
+          color: var(--ok); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pill.bad { background: rgba(255,93,93,.15); color: var(--bad); }
+  .m .hot { position: absolute; right: 8px; bottom: -1px; font-size: 9px; color: var(--faint); }
+  .add { margin-top: 4px; padding: 9px; border-radius: 10px; border: 1px dashed var(--faint);
+         background: none; color: var(--dim); }
+  .add:hover { color: var(--ink); border-color: var(--dim); }
+  .grow { flex: 1; }
+  .all-ka { padding: 10px; border-radius: 10px; border: 1px solid var(--edge); background: var(--panel); text-align: left; }
+  .all-ka small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .help { font-size: 11px; color: var(--dim); padding: 10px 8px 0; line-height: 1.7; }
+
+  /* ---------- main ---------- */
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 12px; padding: 14px 28px;
+         border-bottom: 1px solid var(--edge); border-top: 4px solid var(--c); flex-wrap: wrap; }
+  .who { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+  .who > div { min-width: 0; }
+  .title { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub .on { color: var(--ok); } .sub .off { color: var(--bad); }
+  .icon-btn { border: 1px solid var(--edge); background: var(--panel); border-radius: 8px; padding: 6px 10px;
+              color: var(--dim); flex-shrink: 0; }
+  .icon-btn:hover { color: var(--ink); border-color: var(--dim); }
+  .seg { display: flex; background: var(--side); border: 1px solid var(--edge); border-radius: 10px; padding: 3px; }
+  .seg button { border: none; background: none; color: var(--dim); padding: 7px 16px; border-radius: 7px; flex: 1; white-space: nowrap; }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 0 var(--edge); }
+  .seg .badge { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
+                margin-left: 6px; vertical-align: middle; }
+  .warnbar { display: none; margin: 14px 28px 0; padding: 9px 12px; border-radius: 9px; font-size: 12px;
+             background: #2a1d10; border: 1px solid #4a3418; color: var(--warn); }
+  .warnbar.show { display: flex; align-items: center; gap: 10px; }
+  .warnbar button { margin-left: auto; background: none; border: 1px solid var(--warn); color: var(--warn);
+                    border-radius: 6px; padding: 3px 9px; }
+  .content { flex: 1; overflow: auto; padding: 24px 28px; display: flex; justify-content: center; align-items: flex-start; }
+  .card { width: 580px; max-width: 100%; }
+  .log { margin-top: 14px; font-size: 12px; color: var(--dim); min-height: 18px; overflow-wrap: anywhere; }
+  .log.ok { color: var(--ok); } .log.err { color: var(--bad); } .log.pending { color: var(--warn); }
+
+  /* keyboard view */
+  textarea { width: 100%; height: 130px; padding: 14px; border-radius: 12px; border: 1px solid var(--edge);
+             background: var(--panel); font-size: 15px; resize: vertical; display: block; }
+  textarea:focus { outline: 2px solid var(--c); border-color: transparent; }
+  .send-row { display: flex; gap: 8px; margin-top: 10px; }
+  .send { flex: 1; padding: 13px; border-radius: 12px; border: none; background: var(--c); color: #0e1116;
+          font-size: 15px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .send:disabled { opacity: .6; cursor: wait; }
+  .hist-btn { padding: 0 14px; border-radius: 12px; border: 1px solid var(--edge); background: var(--panel); color: var(--dim); }
+  .hist-btn.on, .hist-btn:hover { color: var(--c); border-color: var(--c); }
+  .keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 14px; }
+  .keys button { padding: 11px 4px; border-radius: 9px; border: 1px solid var(--edge); background: var(--panel); font-size: 12px; }
+  .keys button:hover { border-color: var(--c); }
+  .keys button.enter { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .history { margin-top: 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); display: none; }
+  .history.open { display: block; }
+  .history-head { display: flex; justify-content: space-between; padding: 9px 12px; font-size: 11px; color: var(--dim);
+                  border-bottom: 1px solid var(--edge); letter-spacing: .05em; }
+  .history-head button { background: none; border: none; color: var(--bad); font-size: 11px; }
+  .history-list { max-height: 240px; overflow-y: auto; }
+  .h-item { display: flex; gap: 12px; padding: 9px 12px; cursor: pointer; border: none; background: none; width: 100%; text-align: left; }
+  .h-item:hover { background: #1c222c; }
+  .h-item span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-item span:last-child { color: var(--dim); font-size: 11px; }
+  .h-empty { padding: 16px; text-align: center; color: var(--dim); }
+
+  /* keepalive view */
+  .ka-hero { background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 20px;
+             display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+  .ka-hero .big { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ka-hero .mid { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ka-hero .mid .ok { color: var(--ok); } .ka-hero .mid .bad { color: var(--bad); } .ka-hero .mid .sep { color: var(--faint); }
+  .lbl { font-size: 10px; color: var(--dim); letter-spacing: .12em; margin-bottom: 2px; }
+  .run { margin-left: auto; padding: 13px 28px; border-radius: 11px; border: 1px solid var(--c);
+         background: var(--c); color: #0e1116; font-weight: 700; font-size: 14px; letter-spacing: .1em; }
+  .run.running { background: none; color: var(--c); }
+  .ticks { display: flex; gap: 3px; height: 26px; align-items: flex-end; margin: 16px 0; }
+  .ticks i { flex: 1; height: 8px; border-radius: 2px; background: var(--faint); }
+  .ticks i.ok { height: 18px; background: var(--ok); }   /* status colours, not the machine colour */
+  .ticks i.bad { height: 18px; background: var(--bad); }
+  .ticks i.last { height: 24px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .opt { background: var(--panel); border: 1px solid var(--edge); border-radius: 11px; padding: 12px;
+         display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+  .opt input { accent-color: var(--c); width: 17px; height: 17px; flex-shrink: 0; }
+  .opt small { display: block; font-size: 10px; color: var(--dim); }
+  .range { margin-top: 10px; background: var(--panel); border: 1px solid var(--edge); border-radius: 11px; padding: 12px 14px 14px; }
+  .range-head { display: flex; justify-content: space-between; color: var(--dim); margin-bottom: 12px; }
+  .range-head b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .dual { position: relative; height: 22px; }
+  .dual .rail, .dual .fill { position: absolute; top: 9px; height: 4px; border-radius: 2px; }
+  .dual .rail { left: 0; right: 0; background: var(--faint); }
+  .dual .fill { background: var(--c); }
+  .dual input { position: absolute; inset: 0; width: 100%; appearance: none; -webkit-appearance: none;
+                background: none; pointer-events: none; margin: 0; }
+  .dual input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 22px; height: 22px;
+                border-radius: 50%; background: var(--panel); border: 3px solid var(--c); cursor: grab; }
+  .dual input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 16px; border-radius: 50%;
+                background: var(--panel); border: 3px solid var(--c); cursor: grab; }
+
+  /* edit dialog */
+  dialog { margin: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 14px;
+           padding: 20px; width: 400px; max-width: calc(100vw - 24px); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { font-size: 16px; margin-bottom: 14px; }
+  dialog label { display: block; font-size: 11px; color: var(--dim); margin: 12px 0 5px; letter-spacing: .05em; }
+  dialog input[type=text], dialog input[type=password] { width: 100%; padding: 10px 11px; border-radius: 8px;
+           border: 1px solid var(--edge); background: var(--bg); font-size: 14px; }
+  dialog input:focus { outline: 2px solid var(--c); border-color: transparent; }
+  .colors { display: flex; gap: 8px; flex-wrap: wrap; }
+  .colors button { width: 28px; height: 28px; border-radius: 8px; border: 2px solid transparent; }
+  .colors button.on { border-color: var(--ink); }
+  .dlg-msg { font-size: 12px; min-height: 16px; margin-top: 12px; overflow-wrap: anywhere; }
+  .dlg-msg.ok { color: var(--ok); } .dlg-msg.err { color: var(--bad); } .dlg-msg.pending { color: var(--warn); }
+  .dlg-row { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .dlg-row button { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--edge); background: var(--side); }
+  .dlg-row .primary { background: var(--c); border-color: var(--c); color: #0e1116; font-weight: 700; }
+  .dlg-row .danger { color: var(--bad); }
+  .dlg-row .danger.armed { background: var(--bad); color: #fff; border-color: var(--bad); }
+
+  .toast { position: fixed; top: 16px; left: 50%; transform: translate(-50%, -70px); background: var(--c);
+           color: #0e1116; font-weight: 700; padding: 8px 16px; border-radius: 10px; transition: transform .2s;
+           pointer-events: none; z-index: 10; white-space: nowrap; }
+  .toast.show { transform: translate(-50%, 0); }
+
+  /* ---------- phone / narrow screens ---------- */
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    aside { width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 10px 10px 8px;
+            padding-top: max(10px, env(safe-area-inset-top)); border-right: none; border-bottom: 1px solid var(--edge);
+            overflow-x: auto; overflow-y: hidden; flex-shrink: 0; scrollbar-width: none; }
+    aside::-webkit-scrollbar { display: none; }
+    .brand, .help, aside .grow, .m .host, .m .hot, .add-long { display: none; }
+    #machines { flex-direction: row; gap: 6px; }
+    .m { width: auto; padding: 6px 10px 6px 6px; gap: 8px; border: 1px solid var(--edge); flex-shrink: 0; }
+    .m.sel { border-color: var(--mc); }
+    .m.sel::before { display: none; }
+    .m .info { max-width: 110px; }
+    .swatch { width: 26px; height: 26px; border-radius: 7px; font-size: 12px; }
+    .add { margin: 0; padding: 8px 12px; flex-shrink: 0; }
+    .all-ka { padding: 7px 10px; flex-shrink: 0; white-space: nowrap; }
+    .all-ka small { display: none; }
+    .top { padding: 10px 14px; gap: 10px; }
+    .who .swatch { display: none; }
+    .title { font-size: 16px; }
+    .seg { width: 100%; }
+    .warnbar { margin: 10px 14px 0; }
+    .content { padding: 14px; }
+    textarea { height: 110px; font-size: 16px; }   /* 16px: no zoom on iOS */
+    .keys { grid-template-columns: repeat(4, 1fr); }
+    .keys button { padding: 13px 4px; }
+    .opts { grid-template-columns: 1fr; }
+    .ka-hero { gap: 16px; padding: 16px; }
+    .run { width: 100%; margin-left: 0; }
+    dialog input[type=text], dialog input[type=password] { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><b>GHOSTTYPE</b> HUB</div>
+  <div id="machines"></div>
+  <button class="add" id="addBtn" title="Add a machine">+ Add<span class="add-long"> machine</span></button>
+  <div class="grow"></div>
+  <button class="all-ka" id="allBtn"><span id="allTxt"></span><small id="allSub"></small></button>
+  <div class="help">
+    <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> switch machine<br>
+    <kbd>Alt</kbd>+<kbd>K</kbd> keyboard · <kbd>Alt</kbd>+<kbd>L</kbd> keepalive<br>
+    <kbd>Ctrl</kbd>+<kbd>Enter</kbd> send
+  </div>
+</aside>
+
+<main>
+  <div class="top">
+    <div class="who">
+      <div class="swatch" id="topSwatch"></div>
+      <div>
+        <div class="title" id="topName"></div>
+        <div class="sub" id="topSub"></div>
+      </div>
+      <button class="icon-btn" id="editBtn" title="Edit name, host, token">✎ Edit</button>
+    </div>
+    <div class="seg">
+      <button id="tabKbd">⌨ Keyboard</button>
+      <button id="tabKa">♥ KeepAlive<span class="badge" id="tabKaBadge"></span></button>
+    </div>
+  </div>
+  <div class="warnbar" id="warnbar"><span>This board needs a token.</span><button id="warnEdit">Set token</button></div>
+  <div class="content"><div class="card" id="view"></div></div>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm" autocomplete="off">
+    <h2 id="dlgTitle">Edit machine</h2>
+    <label for="fName">NAME</label>
+    <input type="text" id="fName" maxlength="24" placeholder="Work Mac" required>
+    <label for="fHost">HOST</label>
+    <input type="text" id="fHost" placeholder="http://pico-kbd.local or http://192.168.1.50" required
+           autocapitalize="off" spellcheck="false" inputmode="url">
+    <label for="fToken">TOKEN (only if the board has GHOSTTYPE_TOKEN)</label>
+    <input type="password" id="fToken" placeholder="leave empty if not set">
+    <label>COLOUR</label>
+    <div class="colors" id="fColors"></div>
+    <div class="dlg-msg" id="dlgMsg"></div>
+    <div class="dlg-row">
+      <button type="submit" class="primary" id="dlgSave" value="save">Save</button>
+      <button type="button" id="dlgTest">Test</button>
+      <button type="button" id="dlgCancel">Cancel</button>
+      <span class="grow"></span>
+      <button type="button" class="danger" id="dlgDelete">Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+// ================= constants =================
+const STORE = "ghosttype_hub";
+const DEFAULT_HOST = "http://pico-kbd.local";
+const COLORS = ["#5aa9ff", "#c58bff", "#ffb454", "#3ddc97", "#ff7a9c", "#5ee0e6", "#e6d75e", "#ff8f5a"];
+const LIVE_KEY = "F13";    // unassigned on macOS, still resets the idle timer
+const TEST_KEY = "H";      // visible in a text editor
+const NUDGE = 300;         // pointer nudge in device units (~15 px)
+const MAX_TICKS = 30;
+const MAX_HISTORY = 20;
+const PROBE_MS = 20000;    // how often each board is checked
+const KEYS = [             // [label, kind, value, extra class]
+  ["Esc", "key", "ESCAPE"], ["Tab", "key", "TAB"], ["Bksp", "key", "BACKSPACE"],
+  ["↑", "key", "UP_ARROW"], ["↓", "key", "DOWN_ARROW"], ["Enter", "key", "ENTER", "enter"],
+  ["Ctrl+A", "combo", "CONTROL+A"], ["Ctrl+C", "combo", "CONTROL+C"], ["Ctrl+V", "combo", "CONTROL+V"],
+  ["Alt+Tab", "combo", "ALT+TAB"], ["Cmd+Space", "combo", "GUI+SPACE"], ["Ctrl+Alt+Del", "combo", "CONTROL+ALT+DELETE"],
+];
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtClock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+const fmtDur = (sec) => sec < 60 ? sec + "s" : Math.floor(sec / 60) + "m" + (sec % 60 ? " " + (sec % 60) + "s" : "");
+const shortHost = (h) => h.replace(/^https?:\/\//, "");
+
+// ================= state =================
+// Saved: machines (name, host, token, colour, keepalive settings, history), selection, view.
+// Not saved: rt[id] = online state, keepalive timers and counters, drafts, messages.
+function newMachine(name, host, color) {
+  return { id: Math.random().toString(36).slice(2, 10), name, host, token: "", color,
+           ka: { on: false, min: 30, max: 90, keyboard: true, nudge: true, test: false }, history: [] };
+}
+let state;
+try { state = JSON.parse(localStorage.getItem(STORE)); } catch (e) { state = null; }
+if (!state || !Array.isArray(state.machines) || !state.machines.length) {
+  state = { machines: [newMachine("Pico", DEFAULT_HOST, COLORS[0])], sel: 0, view: "kbd" };
+}
+state.sel = Math.min(state.sel || 0, state.machines.length - 1);
+function save() { localStorage.setItem(STORE, JSON.stringify(state)); }
+
+const rt = {};
+function R(m) {
+  return rt[m.id] || (rt[m.id] = { online: null, auth: false, version: "", nextAt: null, sending: false,
+    beats: [], ok: 0, fail: 0, last: null, draft: "", msg: "", msgCls: "", kaMsg: "", kaCls: "", busy: false });
+}
+const cur = () => state.machines[state.sel];
+
+// ================= network =================
+// One helper for all requests. GET when payload is undefined.
+// Sets online/offline and the "needs token" flag as a side effect.
+async function api(m, path, payload, timeoutMs) {
+  const r = R(m);
+  const headers = {};
+  if (m.token) headers["X-Token"] = m.token;
+  const opts = { headers, signal: AbortSignal.timeout(timeoutMs || 12000) };
+  if (payload !== undefined) {
+    opts.method = "POST";
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(payload);
+  }
+  let res;
+  try {
+    res = await fetch(m.host.replace(/\/+$/, "") + path, opts);
+  } catch (e) {
+    r.online = false;
+    throw new Error(e.name === "TimeoutError" ? "timeout — " + shortHost(m.host) + " did not answer"
+                                               : "cannot reach " + shortHost(m.host));
+  }
+  r.online = true;
+  const text = await res.text();
+  if (res.status === 401) r.auth = true;
+  if (!res.ok) throw new Error(res.status + " " + text);
+  return text;
+}
+
+// Check that a board answers. /info (v2) also says if a token is needed.
+async function probe(m) {
+  const r = R(m);
+  try {
+    const info = JSON.parse(await api(m, "/info", undefined, 8000));
+    r.auth = info.auth === true;
+    r.version = info.version || "";
+  } catch (e) {
+    if (r.online) { try { await api(m, "/status", undefined, 8000); } catch (e2) {} }   // old firmware
+  }
+  renderChrome();
+}
+function probeAll() { state.machines.forEach(probe); }
+
+// ================= keepalive engine =================
+// Runs for every machine with ka.on, whichever machine is on screen.
+function randInterval(m) { return (m.ka.min + Math.random() * (m.ka.max - m.ka.min)) * 1000; }
+
+async function beat(m) {
+  const r = R(m);
+  if (r.sending) return;
+  r.sending = true;
+  const key = m.ka.test ? TEST_KEY : LIVE_KEY;
+  let ok = false, detail = "";
+  try {
+    if (m.ka.keyboard) await api(m, "/keypress", { key });
+    if (m.ka.nudge) {
+      // Absolute pointer: go ~15 px sideways and back to where GhostType last put it.
+      const [x, y] = JSON.parse(await api(m, "/mouse/pos", {})).pos;
+      const dx = x + NUDGE <= 32767 ? NUDGE : -NUDGE;
+      await api(m, "/batch", { steps: [
+        { op: "abs", x: x + dx, y, steps: 6, interval_ms: 15 },
+        { op: "sleep", ms: 120 },
+        { op: "abs", x, y, steps: 6, interval_ms: 15 },
+      ] });
+    }
+    ok = true;
+  } catch (e) { detail = e.message; }
+  r.last = Date.now();
+  ok ? r.ok++ : r.fail++;
+  r.beats.push(ok);
+  if (r.beats.length > MAX_TICKS) r.beats.shift();
+  const what = [m.ka.keyboard && key, m.ka.nudge && "mouse nudge"].filter(Boolean).join(" + ");
+  const at = new Date(r.last).toLocaleTimeString();
+  r.kaMsg = ok ? "sent " + what + " at " + at : "FAILED at " + at + " — " + detail;
+  r.kaCls = ok ? "ok" : "err";
+  r.nextAt = m.ka.on ? Date.now() + randInterval(m) : null;
+  r.sending = false;
+  renderChrome();
+  if (m === cur() && state.view === "ka") renderView();
+}
+
+function setKeepalive(m, on) {
+  m.ka.on = on;
+  const r = R(m);
+  if (on) { r.nextAt = Date.now(); }        // first beat at once
+  else { r.nextAt = null; r.kaMsg = "paused"; r.kaCls = ""; }
+  save();
+  renderChrome();
+  if (m === cur() && state.view === "ka") renderView();
+}
+
+// Wall clock driven, so tab throttling only delays a beat, never loses it.
+setInterval(() => {
+  for (const m of state.machines) {
+    const r = R(m);
+    if (m.ka.on && r.nextAt && Date.now() >= r.nextAt && !r.sending) beat(m);
+  }
+  updateCountdowns();
+}, 250);
+
+// ================= rendering =================
+function renderSidebar() {
+  $("machines").innerHTML = state.machines.map((m, i) => {
+    const r = R(m);
+    const dot = r.online === true ? "on" : r.online === false ? "off" : "";
+    const lastBad = r.beats.length && !r.beats[r.beats.length - 1];
+    return `<button class="m ${i === state.sel ? "sel" : ""}" style="--mc:${m.color}" data-i="${i}"
+              title="${esc(m.name)} — ${esc(m.host)}">
+      <div class="swatch">${esc(m.name.charAt(0).toUpperCase() || "?")}</div>
+      <div class="info"><div class="name">${esc(m.name)}</div><div class="host">${esc(shortHost(m.host))}</div></div>
+      <div class="state">
+        <div class="dot ${dot}" title="${dot === "on" ? "online" : dot === "off" ? "offline" : "checking"}"></div>
+        ${m.ka.on ? `<div class="pill ${lastBad ? "bad" : ""}" data-cd="${m.id}">♥ ${fmtClock((r.nextAt || 0) - Date.now())}</div>` : ""}
+      </div>
+      ${i < 9 ? `<span class="hot">Alt+${i + 1}</span>` : ""}
+    </button>`;
+  }).join("");
+  const n = state.machines.filter((m) => m.ka.on).length;
+  const all = n === state.machines.length;
+  $("allTxt").textContent = all ? "❚❚ Pause all keepalives" : "▶ Start keepalive on all";
+  $("allSub").textContent = n + " of " + state.machines.length + " running";
+}
+
+function renderTop() {
+  const m = cur(), r = R(m);
+  document.body.style.setProperty("--c", m.color);
+  $("topSwatch").textContent = m.name.charAt(0).toUpperCase() || "?";
+  $("topName").textContent = m.name;
+  const st = r.online === true ? '<span class="on">online</span>' + (r.version ? " · v" + esc(r.version) : "")
+           : r.online === false ? '<span class="off">offline</span>' : "checking…";
+  $("topSub").innerHTML = esc(m.host) + " · " + st;
+  $("tabKbd").classList.toggle("on", state.view === "kbd");
+  $("tabKa").classList.toggle("on", state.view === "ka");
+  $("tabKaBadge").style.display = m.ka.on ? "" : "none";
+  $("warnbar").classList.toggle("show", r.auth && !m.token);
+}
+
+function renderChrome() { renderSidebar(); renderTop(); }
+
+function renderView() {
+  const m = cur(), r = R(m);
+  if (state.view === "kbd") {
+    $("view").innerHTML = `
+      <textarea id="txt" placeholder="Type for ${esc(m.name)}…  (Ctrl+Enter to send)"></textarea>
+      <div class="send-row">
+        <button class="send" id="sendBtn">Send to ${esc(m.name)}</button>
+        <button class="hist-btn" id="histBtn" title="Recent messages for ${esc(m.name)}">🕘</button>
+      </div>
+      <div class="history" id="hist">
+        <div class="history-head"><span>RECENT ON ${esc(m.name.toUpperCase())}</span><button id="histClear">Clear</button></div>
+        <div class="history-list" id="histList"></div>
+      </div>
+      <div class="keys">${KEYS.map((k, i) => `<button data-k="${i}" class="${k[3] || ""}">${k[0]}</button>`).join("")}</div>
+      <div class="log ${r.msgCls}" id="log">${esc(r.msg)}</div>`;
+    const txt = $("txt");
+    txt.value = r.draft;
+    txt.addEventListener("input", () => { r.draft = txt.value; });
+    txt.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendText(); }
+    });
+    $("sendBtn").onclick = sendText;
+    $("histBtn").onclick = () => { $("hist").classList.toggle("open"); $("histBtn").classList.toggle("on"); renderHistory(); };
+    $("histClear").onclick = () => { m.history = []; save(); renderHistory(); };
+    document.querySelectorAll(".keys button").forEach((b) => { b.onclick = () => sendKey(KEYS[+b.dataset.k]); });
+    if (matchMedia("(pointer: fine)").matches) txt.focus();   // no surprise keyboard pop-up on phones
+  } else {
+    const lo = m.ka.min, hi = m.ka.max;
+    $("view").innerHTML = `
+      <div class="ka-hero">
+        <div><div class="lbl">${m.ka.on ? "NEXT BEAT IN" : "KEEPALIVE"}</div>
+             <div class="big" id="kaNext">${m.ka.on ? fmtClock((r.nextAt || 0) - Date.now()) : "off"}</div></div>
+        <div><div class="lbl">LAST BEAT</div><div class="mid" id="kaLast">${r.last ? fmtClock(Date.now() - r.last) : "—"}</div></div>
+        <div><div class="lbl">SENT</div><div class="mid"><span class="ok">${r.ok}</span><span class="sep">/</span><span class="bad">${r.fail}</span></div></div>
+        <button class="run ${m.ka.on ? "running" : ""}" id="runBtn">${m.ka.on ? "PAUSE" : "START"}</button>
+      </div>
+      <div class="ticks">${Array.from({ length: MAX_TICKS }, (_, i) => {
+        const idx = i - (MAX_TICKS - r.beats.length);
+        if (idx < 0) return "<i></i>";
+        return `<i class="${r.beats[idx] ? "ok" : "bad"} ${idx === r.beats.length - 1 ? "last" : ""}"></i>`;
+      }).join("")}</div>
+      <div class="opts">
+        <label class="opt"><span>Keyboard<small>presses ${m.ka.test ? TEST_KEY : LIVE_KEY}</small></span><input type="checkbox" id="oKey" ${m.ka.keyboard ? "checked" : ""}></label>
+        <label class="opt"><span>Mouse nudge<small>~15 px and back</small></span><input type="checkbox" id="oNudge" ${m.ka.nudge ? "checked" : ""}></label>
+        <label class="opt"><span>Test mode<small>sends ${TEST_KEY} instead</small></span><input type="checkbox" id="oTest" ${m.ka.test ? "checked" : ""}></label>
+      </div>
+      <div class="range">
+        <div class="range-head"><span>Random interval</span><b id="rangeTxt">${fmtDur(lo)} – ${fmtDur(hi)}</b></div>
+        <div class="dual"><div class="rail"></div><div class="fill" id="fill"></div>
+          <input type="range" id="rMin" min="10" max="300" step="5" value="${lo}" aria-label="Minimum interval">
+          <input type="range" id="rMax" min="10" max="300" step="5" value="${hi}" aria-label="Maximum interval">
+        </div>
+      </div>
+      <div class="log ${r.kaCls}" id="kaLog">${esc(r.kaMsg || "Keepalive keeps running for each machine while you work on another one.")}</div>`;
+    $("runBtn").onclick = () => setKeepalive(m, !m.ka.on);
+    // At least one of Keyboard / Mouse nudge stays on.
+    for (const [id, field] of [["oKey", "keyboard"], ["oNudge", "nudge"]]) {
+      $(id).onchange = (e) => {
+        m.ka[field] = e.target.checked;
+        if (!m.ka.keyboard && !m.ka.nudge) {
+          m.ka[field] = e.target.checked = true;
+          $("kaLog").className = "log err";
+          $("kaLog").textContent = "Keep Keyboard or Mouse nudge on — a beat must send something.";
+          return;
+        }
+        save();
+      };
+    }
+    $("oTest").onchange = (e) => { m.ka.test = e.target.checked; save(); renderView(); };
+    const sync = (moved) => {
+      let a = +$("rMin").value, b = +$("rMax").value;
+      if (a > b) { if (moved === "min") { b = a; $("rMax").value = b; } else { a = b; $("rMin").value = a; } }
+      m.ka.min = a; m.ka.max = b;
+      $("fill").style.left = ((a - 10) / 290 * 100) + "%";
+      $("fill").style.width = ((b - a) / 290 * 100) + "%";
+      $("rangeTxt").textContent = fmtDur(a) + " – " + fmtDur(b);
+      save();
+    };
+    $("rMin").oninput = () => sync("min");
+    $("rMax").oninput = () => sync("max");
+    sync();
+  }
+}
+
+function renderHistory() {
+  const m = cur(), list = $("histList");
+  if (!list) return;
+  if (!m.history.length) { list.innerHTML = '<div class="h-empty">No messages sent yet</div>'; return; }
+  const ago = (ts) => { const s = (Date.now() - ts) / 1000; return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d"; };
+  list.innerHTML = m.history.map((h, i) =>
+    `<button class="h-item" data-h="${i}" title="${esc(h.text)}"><span>${esc(h.text)}</span><span>${ago(h.ts)}</span></button>`).join("");
+  list.querySelectorAll(".h-item").forEach((b) => b.onclick = () => {
+    R(m).draft = m.history[+b.dataset.h].text;
+    $("txt").value = R(m).draft;
+    $("hist").classList.remove("open"); $("histBtn").classList.remove("on");
+    $("txt").focus();
+  });
+}
+
+// Countdowns only: cheap, runs 4x a second, does not touch inputs.
+function updateCountdowns() {
+  for (const m of state.machines) {
+    const el = document.querySelector(`[data-cd="${m.id}"]`);
+    if (el && m.ka.on) el.textContent = "♥ " + fmtClock((R(m).nextAt || 0) - Date.now());
+  }
+  const m = cur(), r = R(m);
+  if (state.view === "ka") {
+    if ($("kaNext") && m.ka.on) $("kaNext").textContent = r.sending ? "now" : fmtClock((r.nextAt || 0) - Date.now());
+    if ($("kaLast") && r.last) $("kaLast").textContent = fmtClock(Date.now() - r.last);
+  }
+}
+
+function render() { renderChrome(); renderView(); }
+
+// ================= keyboard actions =================
+function setMsg(m, msg, cls) {
+  const r = R(m);
+  r.msg = msg; r.msgCls = cls;
+  if (m === cur() && state.view === "kbd" && $("log")) { $("log").textContent = msg; $("log").className = "log " + cls; }
+}
+
+async function sendText() {
+  const m = cur(), r = R(m);
+  const text = r.draft;
+  if (!text || r.busy) return;
+  r.busy = true;
+  if ($("sendBtn")) $("sendBtn").disabled = true;
+  setMsg(m, "typing " + text.length + " chars on " + m.name + "…", "pending");
+  try {
+    // ~50 chars/s on the board: allow time for long texts
+    await api(m, "/type", { text }, 10000 + text.length * 40);
+    setMsg(m, "✓ typed " + text.length + " chars on " + m.name, "ok");
+    m.history = [{ text, ts: Date.now() }, ...m.history.filter((h) => h.text !== text)].slice(0, MAX_HISTORY);
+    save();
+    r.draft = "";
+    if (m === cur() && $("txt")) { $("txt").value = ""; $("txt").focus(); }
+  } catch (e) {
+    setMsg(m, "✗ " + m.name + ": " + e.message, "err");   // text kept for editing
+  }
+  r.busy = false;
+  if (m === cur() && $("sendBtn")) $("sendBtn").disabled = false;
+  renderChrome();
+}
+
+async function sendKey([label, kind, value]) {
+  const m = cur();
+  try {
+    if (kind === "key") await api(m, "/keypress", { key: value });
+    else await api(m, "/combo", { keys: value.split("+") });
+    setMsg(m, "✓ " + label + " → " + m.name, "ok");
+  } catch (e) {
+    setMsg(m, "✗ " + label + " → " + m.name + ": " + e.message, "err");
+  }
+  renderChrome();
+}
+
+// ================= navigation =================
+function pick(i) {
+  if (i < 0 || i >= state.machines.length || i === state.sel) return;
+  state.sel = i; save(); render();
+  const t = $("toast");
+  t.textContent = "→ " + cur().name;
+  t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 900);
+  document.querySelector(".m.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+function setView(v) { state.view = v; save(); render(); }
+
+$("machines").addEventListener("click", (e) => { const b = e.target.closest(".m"); if (b) pick(+b.dataset.i); });
+$("tabKbd").onclick = () => setView("kbd");
+$("tabKa").onclick = () => setView("ka");
+$("allBtn").onclick = () => {
+  const allOn = state.machines.every((m) => m.ka.on);
+  state.machines.forEach((m) => { if (m.ka.on === allOn) setKeepalive(m, !allOn); });
+};
+document.addEventListener("keydown", (e) => {
+  if (!e.altKey || $("dlg").open) return;
+  const n = /^Digit([1-9])$/.exec(e.code);
+  if (n) { e.preventDefault(); pick(+n[1] - 1); }
+  else if (e.code === "KeyK") { e.preventDefault(); setView("kbd"); }
+  else if (e.code === "KeyL") { e.preventDefault(); setView("ka"); }
+});
+
+// ================= add / edit dialog =================
+let editing = null;      // machine being edited, or null when adding
+let dlgColor = COLORS[0];
+
+function normHost(h) {
+  h = h.trim().replace(/\/+$/, "");
+  if (h && !/^https?:\/\//i.test(h)) h = "http://" + h;
+  return h;
+}
+function dlgMsg(text, cls) { $("dlgMsg").textContent = text; $("dlgMsg").className = "dlg-msg " + (cls || ""); }
+function renderColors() {
+  $("fColors").innerHTML = COLORS.map((c) =>
+    `<button type="button" style="background:${c}" data-c="${c}" class="${c === dlgColor ? "on" : ""}" aria-label="colour ${c}"></button>`).join("");
+  $("fColors").querySelectorAll("button").forEach((b) => b.onclick = () => { dlgColor = b.dataset.c; renderColors(); });
+}
+function openDialog(m) {
+  editing = m;
+  const used = state.machines.map((x) => x.color);
+  dlgColor = m ? m.color : (COLORS.find((c) => !used.includes(c)) || COLORS[state.machines.length % COLORS.length]);
+  $("dlgTitle").textContent = m ? "Edit machine" : "Add machine";
+  $("fName").value = m ? m.name : "";
+  $("fHost").value = m ? m.host : "";
+  $("fToken").value = m ? m.token : "";
+  $("dlgDelete").style.display = m && state.machines.length > 1 ? "" : "none";
+  $("dlgDelete").classList.remove("armed");
+  $("dlgDelete").textContent = "Delete";
+  dlgMsg(m && R(m).auth && !m.token ? "This board needs a token." : "", "err");
+  renderColors();
+  $("dlg").showModal();
+  (m && R(m).auth && !m.token ? $("fToken") : $("fName")).focus();
+}
+$("addBtn").onclick = () => openDialog(null);
+$("editBtn").onclick = () => openDialog(cur());
+$("warnEdit").onclick = () => openDialog(cur());
+$("dlgCancel").onclick = () => $("dlg").close();
+
+$("dlgForm").addEventListener("submit", (e) => {
+  const name = $("fName").value.trim(), host = normHost($("fHost").value);
+  if (!name || !host) { e.preventDefault(); dlgMsg("Name and host are required.", "err"); return; }
+  if (editing) {
+    const hostChanged = editing.host !== host || editing.token !== $("fToken").value;
+    const r = R(editing);
+    if (editing.name !== name) { r.msg = ""; r.kaMsg = ""; }   // old messages name the old machine
+    Object.assign(editing, { name, host, token: $("fToken").value, color: dlgColor });
+    if (hostChanged) { r.online = null; r.auth = false; r.version = ""; }
+    save(); render(); probe(editing);
+  } else {
+    const m = newMachine(name, host, dlgColor);
+    m.token = $("fToken").value;
+    state.machines.push(m);
+    state.sel = state.machines.length - 1;
+    save(); render(); probe(m);
+  }
+});
+
+$("dlgTest").onclick = async () => {
+  const host = normHost($("fHost").value);
+  if (!host) { dlgMsg("Enter a host first.", "err"); return; }
+  const tmp = { id: "_test", host, token: $("fToken").value };
+  delete rt._test;
+  dlgMsg("Checking " + shortHost(host) + "…", "pending");
+  try {
+    const info = JSON.parse(await api(tmp, "/info", undefined, 8000));
+    let msg = "✓ " + (info.hostname || shortHost(host)) + " · v" + info.version + (info.usb_ready ? " · USB ready" : " · USB NOT ready");
+    if (info.auth) {
+      try { await api(tmp, "/key/up", { keys: "all" }, 8000); msg += " · token OK"; }
+      catch (e) { dlgMsg(msg.replace("✓", "✗") + " · token " + ($("fToken").value ? "wrong" : "needed"), "err"); return; }
+    }
+    dlgMsg(msg, "ok");
+  } catch (e) {
+    if (R(tmp).online) {   // old firmware without /info
+      try { dlgMsg("✓ " + await api(tmp, "/status", undefined, 8000), "ok"); return; } catch (e2) {}
+    }
+    dlgMsg("✗ " + e.message, "err");
+  }
+};
+
+$("dlgDelete").onclick = () => {
+  const b = $("dlgDelete");
+  if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Click again to delete"; return; }
+  const i = state.machines.indexOf(editing);
+  editing.ka.on = false;
+  delete rt[editing.id];
+  state.machines.splice(i, 1);
+  state.sel = Math.min(state.sel, state.machines.length - 1);
+  save(); $("dlg").close(); render();
+};
+
+// ================= start =================
+render();
+probeAll();
+setInterval(probeAll, PROBE_MS);
+// Keepalives that were running before a reload start again.
+state.machines.forEach((m) => { if (m.ka.on) R(m).nextAt = Date.now(); });
+</script>
+</body>
+</html>
