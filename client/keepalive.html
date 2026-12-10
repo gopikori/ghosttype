@@ -186,6 +186,7 @@
   .host-row { display: flex; gap: 8px; margin-bottom: 16px; }
   .host-row input {
     flex: 1;
+    min-width: 0;
     padding: 9px 11px;
     border-radius: 8px;
     border: 1px solid var(--faint);
@@ -196,6 +197,7 @@
   }
   .host-row input:focus { outline: none; border-color: var(--accent); }
   .host-row button {
+    flex-shrink: 0;
     padding: 9px 13px;
     border-radius: 8px;
     border: 1px solid var(--faint);
@@ -276,6 +278,7 @@
     gap: 12px;
     margin-bottom: 12px;
   }
+  .switches { display: flex; flex-direction: column; gap: 8px; }
   .switch-row {
     display: flex;
     align-items: center;
@@ -315,6 +318,9 @@
     color: var(--dim);
   }
   .switch-row input:checked ~ .switch-label { color: var(--warn); }
+  .switch-row input.on-accent:checked + .switch { background: rgba(61, 245, 155, 0.3); }
+  .switch-row input.on-accent:checked + .switch::after { background: var(--accent); }
+  .switch-row input.on-accent:checked ~ .switch-label { color: var(--accent); }
 
   .btn-run {
     flex: 1;
@@ -380,7 +386,7 @@
 
   <div class="host-row">
     <input type="text" id="host" value="http://pico-kbd.local" placeholder="http://pico-kbd.local">
-    <input type="password" id="token" placeholder="token (optional)" title="GHOSTTYPE_TOKEN, if set on the board" style="flex:0 0 120px; min-width:0;">
+    <input type="password" id="token" hidden placeholder="token (optional)" title="GHOSTTYPE_TOKEN, if set on the board" style="flex:0 0 120px; min-width:0;">
     <button id="checkBtn">PING</button>
   </div>
 
@@ -398,11 +404,23 @@
   </div>
 
   <div class="bottom-row">
-    <label class="switch-row">
-      <input type="checkbox" id="testMode">
-      <span class="switch"></span>
-      <span class="switch-label">TEST MODE</span>
-    </label>
+    <div class="switches">
+      <label class="switch-row" title="Each beat presses one key (F13, or H in test mode)">
+        <input type="checkbox" id="keyboard" class="on-accent" checked>
+        <span class="switch"></span>
+        <span class="switch-label">KEYBOARD</span>
+      </label>
+      <label class="switch-row" title="Each beat also moves the pointer a few pixels and back">
+        <input type="checkbox" id="mouseNudge" class="on-accent" checked>
+        <span class="switch"></span>
+        <span class="switch-label">MOUSE NUDGE</span>
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="testMode">
+        <span class="switch"></span>
+        <span class="switch-label">TEST MODE</span>
+      </label>
+    </div>
     <button class="btn-run" id="runBtn">START</button>
   </div>
 
@@ -416,6 +434,7 @@ const SETTINGS_KEY = "keepalive_settings";
 const LIVE_KEY = "F13";   // unassigned on macOS, still resets the idle timer
 const TEST_KEY = "H";     // visible in a text editor for testing
 const MAX_TICKS = 28;     // beats shown in the timeline
+const NUDGE = 300;        // pointer nudge in device units (0..32767), ~15 px
 
 const $ = (id) => document.getElementById(id);
 const hostInput = $("host");
@@ -437,6 +456,9 @@ function loadSettings() {
   $("token").value = s.token || "";
   minSlider.value = s.minSec || 30;
   maxSlider.value = s.maxSec || 90;
+  $("mouseNudge").checked = s.nudge !== false;
+  $("keyboard").checked = s.keyboard !== false;
+  if (!$("keyboard").checked && !$("mouseNudge").checked) $("keyboard").checked = true;
 }
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({
@@ -444,6 +466,8 @@ function saveSettings() {
     token: $("token").value,
     minSec: +minSlider.value,
     maxSec: +maxSlider.value,
+    nudge: $("mouseNudge").checked,
+    keyboard: $("keyboard").checked,
   }));
 }
 
@@ -540,6 +564,50 @@ function setStatus(msg, cls) {
   el.className = "statusline " + (cls || "");
 }
 
+// POST JSON to the board; throws on network error or non-2xx.
+async function post(path, payload) {
+  const headers = { "Content-Type": "application/json" };
+  if ($("token").value) headers["X-Token"] = $("token").value;
+  const res = await fetch(getHostUrl() + path, {
+    method: "POST",
+    headers: headers,
+    body: JSON.stringify(payload),
+    // generous timeout: .local lookups can stall ~5s waiting for a
+    // never-answered IPv6 (AAAA) query before falling back to IPv4
+    signal: AbortSignal.timeout(12000),
+  });
+  const text = await res.text();
+  if (res.status === 401) showToken(true);
+  if (!res.ok) throw new Error(res.status + " " + text);
+  return text;
+}
+
+// The token field is shown only when the board needs one:
+// /info says "auth": true, or a command was refused with 401.
+function showToken(show) {
+  $("token").hidden = !show;
+  if (show && !$("token").value) $("token").focus();
+}
+async function checkAuth() {
+  try {
+    const res = await fetch(getHostUrl() + "/info", { signal: AbortSignal.timeout(10000) });
+    if (res.ok) showToken((await res.json()).auth === true);
+  } catch (e) {}   // unreachable or old firmware: the 401 check still works
+}
+
+// Glide the pointer ~15 px sideways and back to where it started, in one
+// batch. The pointer is absolute: GhostType only knows where IT last put the
+// pointer (/mouse/pos), so that is the "original place" we return to.
+async function nudgeMouse() {
+  const [x, y] = JSON.parse(await post("/mouse/pos", {})).pos;
+  const dx = x + NUDGE <= 32767 ? NUDGE : -NUDGE;   // stay on screen
+  await post("/batch", { steps: [
+    { op: "abs", x: x + dx, y: y, steps: 6, interval_ms: 15 },
+    { op: "sleep", ms: 120 },
+    { op: "abs", x: x, y: y, steps: 6, interval_ms: 15 },
+  ] });
+}
+
 async function sendBeat() {
   if (sending) return;
   sending = true;
@@ -550,20 +618,13 @@ async function sendBeat() {
   dot.classList.add("beat");
   triggerBlip();
 
+  const useKey = $("keyboard").checked;
+  const nudge = $("mouseNudge").checked;
   let ok = false, detail = "";
   try {
-    const headers = { "Content-Type": "application/json" };
-    if ($("token").value) headers["X-Token"] = $("token").value;
-    const res = await fetch(getHostUrl() + "/keypress", {
-      method: "POST",
-      headers: headers,
-      body: JSON.stringify({ key: key }),
-      // generous timeout: .local lookups can stall ~5s waiting for a
-      // never-answered IPv6 (AAAA) query before falling back to IPv4
-      signal: AbortSignal.timeout(12000),
-    });
-    detail = await res.text();
-    ok = res.ok;
+    if (useKey) await post("/keypress", { key: key });
+    if (nudge) await nudgeMouse();
+    ok = true;
   } catch (e) {
     detail = e.name === "TimeoutError" ? "timeout" : e.message;
   }
@@ -579,7 +640,8 @@ async function sendBeat() {
   dot.classList.toggle("live", ok);
   dot.classList.toggle("fail", !ok);
   const at = new Date(lastBeat.t).toLocaleTimeString();
-  setStatus(ok ? "sent " + key + " at " + at : "FAILED at " + at + " — " + detail, ok ? "ok" : "err");
+  const what = [useKey && key, nudge && "mouse nudge"].filter(Boolean).join(" + ");
+  setStatus(ok ? "sent " + what + " at " + at : "FAILED at " + at + " — " + detail, ok ? "ok" : "err");
 
   if (running) {
     const wait = randInterval();
@@ -640,7 +702,7 @@ $("runBtn").addEventListener("click", () => {
 
 $("testMode").addEventListener("change", (e) => {
   document.body.classList.toggle("test-mode", e.target.checked);
-  $("keyBadge").textContent = currentKey();
+  updateBadge();
   setStatus(e.target.checked
     ? "TEST MODE — sending '" + TEST_KEY + "' (visible in a text editor)"
     : "live — sending " + LIVE_KEY, "");
@@ -648,6 +710,7 @@ $("testMode").addEventListener("change", (e) => {
 
 $("checkBtn").addEventListener("click", async () => {
   setStatus("pinging " + getHostUrl() + " …", "");
+  checkAuth();
   try {
     const res = await fetch(getHostUrl() + "/status", { signal: AbortSignal.timeout(10000) });
     const text = await res.text();
@@ -657,12 +720,32 @@ $("checkBtn").addEventListener("click", async () => {
   }
 });
 hostInput.addEventListener("change", saveSettings);
+
+// Badge shows what each beat sends: "F13", "F13 + MOUSE" or "MOUSE".
+function updateBadge() {
+  $("keyBadge").textContent = [$("keyboard").checked && currentKey(),
+    $("mouseNudge").checked && "MOUSE"].filter(Boolean).join(" + ");
+}
+// At least one of KEYBOARD / MOUSE NUDGE must stay on.
+for (const id of ["keyboard", "mouseNudge"]) {
+  $(id).addEventListener("change", (e) => {
+    if (!$("keyboard").checked && !$("mouseNudge").checked) {
+      e.target.checked = true;
+      setStatus("keep KEYBOARD or MOUSE NUDGE on — a beat must send something", "err");
+      return;
+    }
+    updateBadge();
+    saveSettings();
+  });
+}
 $("token").addEventListener("change", saveSettings);
 
 // ---------- init ----------
 loadSettings();
 syncSlider();
 renderTimeline();
+updateBadge();
+checkAuth();
 sizeCanvas();
 requestAnimationFrame(drawECG);
 </script>

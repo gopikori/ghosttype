@@ -38,6 +38,7 @@
   }
   .host-row input {
     flex: 1;
+    min-width: 0;          /* inputs default to ~20ch wide; let them shrink */
     padding: 8px 10px;
     border-radius: 6px;
     border: 1px solid #333;
@@ -46,6 +47,7 @@
     font-size: 13px;
   }
   .host-row button {
+    flex-shrink: 0;
     padding: 8px 12px;
     border-radius: 6px;
     border: none;
@@ -215,7 +217,7 @@
 
   <div class="host-row">
     <input type="text" id="host" value="http://pico-kbd.local" placeholder="http://pico-kbd.local">
-    <input type="password" id="token" placeholder="token (optional)" title="GHOSTTYPE_TOKEN, if set on the board" style="flex:0 0 130px; min-width:0;">
+    <input type="password" id="token" hidden placeholder="token (optional)" title="GHOSTTYPE_TOKEN, if set on the board" style="flex:0 0 130px; min-width:0;">
     <button onclick="checkStatus()">Connect</button>
   </div>
   <div id="status" class="status pending">Not connected</div>
@@ -284,6 +286,13 @@ function saveConn() {
   localStorage.setItem(CONN_KEY, JSON.stringify({ host: hostInput.value, token: tokenInput.value }));
 }
 hostInput.addEventListener("change", saveConn);
+
+// The token field is shown only when the board needs one:
+// /info says "auth": true, or a command was refused with 401.
+function showToken(show) {
+  tokenInput.hidden = !show;
+  if (show && !tokenInput.value) tokenInput.focus();
+}
 tokenInput.addEventListener("change", saveConn);
 
 function setStatus(msg, type) {
@@ -305,6 +314,7 @@ async function api(path, payload, timeoutMs) {
   }
   const res = await fetch(getHost() + path, opts);
   const text = await res.text();
+  if (res.status === 401) showToken(true);
   if (!res.ok) throw new Error(res.status + " " + text);
   return text;
 }
@@ -312,6 +322,8 @@ async function api(path, payload, timeoutMs) {
 async function checkStatus() {
   setStatus("Connecting...", "pending");
   try {
+    try { showToken(JSON.parse(await api("/info")).auth === true); }
+    catch (e) {}   // old firmware without /info: the 401 check still works
     setStatus("Connected: " + await api("/status"), "ok");
   } catch (e) {
     setStatus(e.name === "TypeError" || e.name === "TimeoutError" ? "Cannot reach " + getHost() : e.message, "err");
